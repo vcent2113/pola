@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css"><link rel="icon" href="mark.svg">
+</head><body>
+<header><div class="bar">
+<h1><img src="mark.svg" alt="">Frame <b>600</b></h1><span class="sub">拍立得翻拍校正</span>
+<span class="grow"></span><button id="help" class="quiet" aria-label="使用说明"><i i="CircleHelp"></i><span>使用说明</span></button>
+<button class="primary" id="add"><i i="ImagePlus"></i>导入照片</button>
+<input id="files" type="file" hidden multiple accept=".heic,.heif,.jpg,.jpeg,.png,.webp,image/heic,image/heif,image/jpeg,image/png,image/webp">
+</div></header>
+<main><section class="desk">
+<div id="stage">
+<div class="stagebar"><div class="switch"><button id="before">原图</button><button class="on" id="after">校正后</button></div>
+<div class="grow"></div>
+<button id="outline"><i i="Scan"></i>调整边框</button>
+</div>
+<div id="view"><div id="paper"><canvas id="photo"></canvas><svg id="guides" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none"><polygon id="poly" stroke="#ff5725" fill="#ff7b2920" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div></div>
+<div id="zoom"><button id="minus" aria-label="缩小"><i i="Minus"></i></button><button id="fit" title="适应窗口">100%</button><button id="plus" aria-label="放大"><i i="Plus"></i></button><em></em><button id="expand" aria-label="适应窗口"><i i="Maximize"></i></button></div>
+<div id="editing" hidden><button id="turn" title="调换相纸方向"><i i="RotateCw"></i>旋转</button><button id="detectAgain">重新识别</button><button id="cancel">取消</button><button id="apply">应用</button></div>
+<div id="wait" role="status" hidden></div><span id="notice" hidden></span>
+</div>
+<div id="roll"><div id="thumbs"></div><button id="more" aria-label="添加照片"><i i="Plus"></i></button><span class="grow"></span><span class="dropinfo">拖入照片或点击添加<br><small>HEIC · JPG · PNG · WebP</small></span></div>
+</section>
+<aside>
+<section class="adjust">
+<div class="row"><h2><i i="SlidersHorizontal"></i>校正参数</h2><button class="quiet" id="reset"><i i="RotateCcw"></i>重置</button></div>
+<div class="stock"><div class="film"><div></div></div><div><strong>Polaroid 600</strong><small>相纸尺寸　88 × 107 mm</small></div><span class="grow"></span><i i="Check"></i></div>
+<div id="switches"></div><div id="sliders"></div>
+<label id="sync"><input type="checkbox" id="same">同步调整所有照片</label>
+</section>
+<section class="save">
+<div class="row"><h2>导出</h2><span class="size">2640 × 3210 px</span></div>
+<div class="formats"><button id="png" class="on">PNG <span>无损</span></button><button id="jpg">JPEG <span>高清</span></button></div>
+<button class="dark" id="download"><i i="Download"></i>下载照片</button>
+<button class="quiet" id="all" hidden><i i="Package"></i>打包下载全部</button>
+</section>
+</aside></main>
+<footer><i i="ShieldCheck"></i>照片仅在本机处理，不会上传<span class="grow"></span><div class="stripe"></div><span class="footmark">FRAME 600</span></footer>
+<dialog id="guide"><div class="row"><h2>使用说明</h2><button id="close" aria-label="关闭"><i i="X"></i></button></div>
+<h3>01　导入翻拍图</h3><p>让相纸四角都入镜，尽量使用深色、无反光的背景。可一次导入多张 HEIC、JPEG、PNG 或 WebP 照片。</p>
+<h3>02　检查相纸边框</h3><p>适用于白框 Polaroid 600 相纸。点击「调整边框」，拖动四角到相纸的最外沿。橙色实点标记成片左上角，点击「旋转」可改变方向。彩色边框和强反光可能影响自动识别。</p>
+<h3>03　调整与导出</h3><p>白框作为中性参考，用来修正偏色和翻拍阴影。用「原图」对比效果，按需调低强度。开启同步会将当前参数应用到全部照片，边框仍逐张识别。</p>
+<p>自动白平衡修正冷暖，红绿校准单独修正红绿通道的相对偏差。自动对比度根据画面亮度分布逐张计算，关闭后可手动调整。</p><p>导出 2640 × 3210 像素。批量下载会生成 ZIP。刷新或关闭页面会清空导入记录，请先保存成片。</p>
+<button id="demo">重新打开示例</button></dialog>
+<div id="drop" hidden>松开以导入照片</div>
+<script src="coast.js"></script><script src="icons.js"></script><script src="engine.js"></script><script src="app.js"></script>
+</body></html>

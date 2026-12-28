@@ -1,0 +1,616 @@
+function hom(P) {
+  let [[a, b], [c, d], [e, f], [g, h]] = P;
+  let r = c - e,
+    s = g - e,
+    t = a - c + e - g,
+    u = d - f,
+    v = h - f,
+    z = b - d + f - h;
+  let m = (t * v - s * z) / (r * v - s * u),
+    n = (r * z - u * t) / (r * v - s * u);
+  return (x, y) => [
+    (a + (c - a + m * c) * x + (g - a + n * g) * y) / (1 + m * x + n * y),
+    (b + (d - b + m * d) * x + (h - b + n * h) * y) / (1 + m * x + n * y),
+  ];
+}
+// Find convex quadrilaterals from connected neutral paper at several exposures.
+function detect(D, w, h) {
+  const scale = Math.max(1, Math.floor(Math.max(w, h) / 600)),
+    W = Math.floor(w / scale),
+    H = Math.floor(h / scale),
+    N = W * H;
+  const score = new Float32Array(N),
+    gray = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const j = (((i / W) | 0) * scale * w + (i % W) * scale) * 4,
+      r = D[j],
+      g = D[j + 1],
+      b = D[j + 2];
+    gray[i] = 0.25 * r + 0.6 * g + 0.15 * b;
+    score[i] = gray[i] - 1.65 * (Math.max(r, g, b) - Math.min(r, g, b));
+  }
+  let best = -Infinity,
+    poly = null;
+  const cross = (a, b, c) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  function hull(pts) {
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    function side(p) {
+      let q = [];
+      for (let x of p) {
+        while (q.length >= 2 && cross(q.at(-2), q.at(-1), x) <= 0) q.pop();
+        q.push(x);
+      }
+      q.pop();
+      return q;
+    }
+    return side(pts).concat(side(pts.reverse()));
+  }
+  function consider(P) {
+    let area = (cross(P[0], P[1], P[2]) + cross(P[0], P[2], P[3])) / (2 * N);
+    if (area < 0.09 || area > 0.999) return;
+    let lengths = P.map(([x, y], i) =>
+      Math.hypot(x - P[(i + 1) % 4][0], y - P[(i + 1) % 4][1]),
+    );
+    if (Math.min(...lengths) < Math.min(W, H) * 0.17) return;
+    let ratio = (lengths[0] + lengths[2]) / (lengths[1] + lengths[3]);
+    if (ratio < 0.42 || ratio > 1.55) return;
+    let map = hom(P),
+      total = 0;
+    function at(x, y, a = score) {
+      let [u, v] = map(x / 88, y / 107);
+      return u < 0 || v < 0 || u >= W || v >= H ? 0 : a[(v | 0) * W + (u | 0)];
+    }
+    for (let j = 0; j < 4; j++) {
+      let edge = 0;
+      for (let i = 1; i < 23; i++) {
+        let t = i / 24;
+        function sample(s, a) {
+          return [
+            () => at(88 * t, s, a),
+            () => at(88 - s, 107 * t, a),
+            () => at(88 * t, 107 - s, a),
+            () => at(s, 107 * t, a),
+          ][j]();
+        }
+        const white = (sample(1.8) + sample(3.6)) * 0.5;
+        edge +=
+          Math.min(210, white) +
+          0.53 * Math.max(-100, white - sample(-2)) +
+          0.4 * Math.max(-80, white - sample(j === 2 ? 26 : 9));
+        if (j === 2) edge += 0.8 * (sample(12) + sample(18) - 2 * sample(27));
+      }
+      total += edge / 22;
+    }
+    total += area * 95 - 240 * Math.abs(Math.log((ratio * 107) / 88));
+    if (total > best) {
+      best = total;
+      poly = P.map(([x, y]) => [x * scale, y * scale]);
+    }
+  }
+  let seen = new Uint8Array(N),
+    q = new Int32Array(N);
+  for (let threshold of [126, 150, 175, 105, 192, 80, 210, 62, 49]) {
+    seen.fill(0);
+    for (let i = 0; i < N; i++) {
+      if (seen[i] || score[i] < threshold) continue;
+      let l = 0,
+        r = 1;
+      q[0] = i;
+      seen[i] = 1;
+      let points = [];
+      while (l < r) {
+        let k = q[l++],
+          x = k % W,
+          y = (k / W) | 0,
+          edge = false;
+        for (let t of [k - 1, k + 1, k - W, k + W]) {
+          if (
+            t < 0 ||
+            t >= N ||
+            Math.abs((t % W) - x) > 1 ||
+            score[t] < threshold
+          ) {
+            edge = true;
+            continue;
+          }
+          if (!seen[t]) {
+            seen[t] = 1;
+            q[r++] = t;
+          }
+        }
+        if (edge) points.push([x, y]);
+      }
+      if (r < 0.014 * N) continue;
+      let p = hull(points);
+      while (p.length > 4) {
+        let i = 0,
+          low = Infinity;
+        for (let j = 0; j < p.length; j++) {
+          let a = cross(p.at(j - 1), p[j], p[(j + 1) % p.length]);
+          if (a < low) {
+            i = j;
+            low = a;
+          }
+        }
+        p.splice(i, 1);
+      }
+      if (p.length === 4)
+        for (let j = 0; j < 4; j++) {
+          consider(p);
+          p.push(p.shift());
+        }
+    }
+  }
+  let fallback = [
+    [0.1, 0.1],
+    [0.9, 0.1],
+    [0.9, 0.9],
+    [0.1, 0.9],
+  ].map(([x, y]) => [w * x, h * y]);
+  return { P: poly || fallback, confidence: best };
+}
+function spline(a, b, values) {
+  let n = values.length - 1,
+    scale = n / (b - a);
+  return (x) => {
+    let t = Math.min(n, Math.max(0, (x - a) * scale)),
+      i = Math.min(n - 1, Math.floor(t));
+    t -= i;
+    let p = values[i],
+      q = values[i + 1],
+      r = i === 0 ? 2 * p - q : values[i - 1],
+      s = i === n - 1 ? 2 * q - p : values[i + 2];
+    return (
+      p +
+      0.5 *
+        t *
+        (q - r + t * (2 * r - 5 * p + 4 * q - s + t * (3 * (p - q) + s - r)))
+    );
+  };
+}
+// Fit the boundaries as smooth curves in paper coordinates. Trace a continuous
+// path instead of independently snapping each pixel to a local contrast peak.
+function geometry(D, w, h, P, refine = true) {
+  let outer = hom(P);
+  function trace(edge, inside, range, wide = false) {
+    const vertical = edge % 2,
+      n = 100,
+      m = 2 * range + 1,
+      dir = inside ? 1 : -1;
+    const size = vertical ? 88 : 107,
+      offset = inside ? [5.7, 5.4, 22.3, 5.6][edge] : 0;
+    const start = inside ? (vertical ? 5.7 / 107 : 5.6 / 88) : 0,
+      span = inside ? (vertical ? 79 / 107 : 77 / 88) : 1;
+    let prev = Array.from({ length: m }, (_, i) => -0.002 * (i - range) ** 2),
+      paths = [],
+      scores = [];
+    const axis = (t, u) =>
+      outer(
+        ...[
+          [t, u],
+          [1 - u, t],
+          [t, 1 - u],
+          [u, t],
+        ][edge],
+      );
+    const value = (x, y) => {
+      if (x < 0 || x >= w || y < 0 || y >= h) return 50;
+      let j = 4 * ((y | 0) * w + (x | 0));
+      return D[j] * 0.25 + D[j + 1] * 0.58 + D[j + 2] * 0.17;
+    };
+    const step = wide ? 0.14 : range > 100 ? 0.105 : 0.062;
+    for (let j = 0; j <= n; j++) {
+      const t = start + span * (0.009 + (0.982 * j) / n),
+        u = offset / size,
+        [x, y] = axis(t, u),
+        [a, b] = axis(t + 0.0012, u);
+      let s = new Float32Array(m + 20),
+        grad = new Float32Array(m);
+      for (let i = 0; i < s.length; i++) {
+        let [X, Y] = axis(t, u + ((i - 10 - range) * step) / size);
+        s[i] =
+          0.4 * value(X, Y) +
+          0.3 * (value(X + a - x, Y + b - y) + value(X - a + x, Y - b + y));
+      }
+      let path = new Int32Array(m),
+        next = new Float32Array(m);
+      for (let i = 0; i < m; i++) {
+        let peak = -Infinity;
+        for (let k = Math.max(0, i - 7); k <= Math.min(i + 7, m - 1); k++) {
+          let a = prev[k] - 0.065 * (k - i) ** 2;
+          if (a > peak) {
+            peak = a;
+            path[i] = k;
+          }
+        }
+        let g =
+          dir *
+          (0.58 * (s[i + 9] - s[i + 11]) +
+            0.3 * (s[i + 8] - s[i + 12]) +
+            0.12 * (s[i + 6] - s[i + 14]));
+        grad[i] = g;
+        let white = s[i + 10 - dir * 6];
+        let weight = wide ? 0.000009 : range > 100 ? 0.000072 : 0.00019;
+        next[i] =
+          peak +
+          Math.log1p(Math.max(0, g) / 5) +
+          Math.min(0, (white - (wide ? 103 : 145)) / 32) -
+          weight * (i - range) ** 2;
+      }
+      prev = next;
+      paths.push(path);
+      scores.push(grad);
+    }
+    let pos = prev.indexOf(Math.max(...prev)),
+      points = [],
+      hits = 0;
+    for (let j = n; j >= 0; j--) {
+      let sum = 0,
+        c = 0;
+      for (let k = -2; k <= 2; k++) {
+        let a = Math.max(0, scores[j][pos + k] || 0) ** 2;
+        sum += k * a;
+        c += a;
+      }
+      points[j] = (pos + sum / (c + 0.001) - range) * step;
+      if (scores[j][pos] > 8) hits++;
+      pos = paths[j][pos];
+    }
+    const smooth = points.map((v, i) =>
+      i == 0 || i === n ? v : (points[i - 1] + 2 * v + points[i + 1]) * 0.25,
+    );
+    const fn = spline(0.009, 0.991, smooth);
+    function line(t) {
+      if (t < 0.009)
+        return smooth[0] + ((smooth[3] - smooth[0]) * (t - 0.009) * n) / 3;
+      if (t > 0.991)
+        return smooth[n] + ((smooth[n] - smooth[n - 3]) * (t - 0.991) * n) / 3;
+      return fn(t);
+    }
+    return { line, hits };
+  }
+  // Re-intersect fitted sides to refine rough corners before following the film window.
+  if (refine)
+    for (let pass = 0; pass < 2; pass++) {
+      let O = [0, 1, 2, 3].map((i) => {
+        let e = trace(i, false, 145);
+        if (e.hits < 84) {
+          let q = trace(i, false, 160, true);
+          if (q.hits > e.hits) e = q;
+        }
+        return e;
+      });
+      let updated = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ].map(([x, y]) => {
+        let u = x,
+          v = y;
+        for (let i = 0; i < 4; i++) {
+          u = x + ((x ? -1 : 1) * O[x ? 1 : 3].line(v)) / 88;
+          v = y + ((y ? -1 : 1) * O[y ? 2 : 0].line(u)) / 107;
+        }
+        let [a, b] = outer(u, v);
+        return [
+          Math.min(w - 1, Math.max(0, a)),
+          Math.min(h - 1, Math.max(0, b)),
+        ];
+      });
+      if (O.every((t) => t.hits > 48)) {
+        P = updated;
+        outer = hom(P);
+      }
+    }
+  let O = [0, 1, 2, 3].map((i) => trace(i, false, 76));
+  let I = [0, 1, 2, 3].map((i) => trace(i, true, 72));
+  const good = I.every((t) => t.hits > 42);
+  const mix = (a, b, t) => a + (b - a) * t;
+  let curves = [...O, ...I].map(({ line, hits }, i) =>
+    Array.from({ length: 129 }, (_, j) => {
+      let x = line(j / 128);
+      return hits < 40 || (i >= 4 && !good) ? 0 : x;
+    }),
+  );
+  return { P, curves, good, hits: [...O, ...I].map((t) => t.hits) };
+}
+function warp(D, w, h, geo, s) {
+  const outer = hom(geo.P),
+    [ot, or, ob, ol, it, ir, ib, il] = geo.curves.map((c) => spline(0, 1, c));
+  const W = s * 88,
+    H = s * 107,
+    out = new Uint8ClampedArray(W * H * 3);
+  const mix = (a, b, t) => a + (b - a) * t;
+  function map(x, y) {
+    let a = (x - 5.6) / 77,
+      b = (y - 5.7) / 79;
+    let l = 5.6 + il(b),
+      r = 82.6 - ir(b),
+      t = 5.7 + it(a),
+      d = 84.7 - ib(a);
+    let u =
+      a < 0
+        ? mix(l, ol(y / 107) + 0.74, 1 - x / 5.6)
+        : a > 1
+          ? mix(r, 87.26 - or(y / 107), (x - 82.6) / 5.4)
+          : mix(l, r, a);
+    let v =
+      b < 0
+        ? mix(t, ot(x / 88) + 0.65, 1 - y / 5.7)
+        : b > 1
+          ? mix(d, 106.05 - ob(x / 88), (y - 84.7) / 22.3)
+          : mix(t, d, b);
+    return outer(u / 88, v / 107);
+  }
+  function weights(x) {
+    let a = 1 - x;
+    return [
+      -0.5 * x * a * a,
+      1 - x * x * (1 + 1.5 * a),
+      1 - a * a * (1 + 1.5 * x),
+      -0.5 * x * x * a,
+    ];
+  }
+  for (let j = 0, index = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      let [u, v] = map((i + 0.5) / s, (j + 0.5) / s),
+        x = Math.min(w - 2.01, Math.max(1, u - 0.5)),
+        y = Math.min(h - 2.01, Math.max(1, v - 0.5)),
+        ix = x | 0,
+        iy = y | 0;
+      let ax = weights(x - ix),
+        ay = weights(y - iy);
+      let r = 0,
+        g = 0,
+        b = 0;
+      for (let t = 0; t < 4; t++) {
+        let off = ((iy + t - 1) * w + ix - 1) * 4;
+        for (let p = 0; p < 4; p++, off += 4) {
+          let wt = ax[p] * ay[t];
+          r += wt * D[off];
+          g += wt * D[off + 1];
+          b += wt * D[off + 2];
+        }
+      }
+      out[index++] = r;
+      out[index++] = g;
+      out[index++] = b;
+    }
+  return out;
+}
+function grade(D, s, opt, cache = {}) {
+  const W = s * 88,
+    H = s * 107,
+    out = new Uint8ClampedArray(W * H * 4),
+    f = 30 / s;
+  const p = 6,
+    nx = 440,
+    ny = 535,
+    N = nx * ny;
+  const min = Math.min,
+    max = Math.max,
+    lim = (v, m = 1) => min(m, max(0, v)),
+    arr = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const mix = (a, b, t) => a + (b - a) * t,
+    ease = (t) => lim(t) ** 2 * (3 - 2 * lim(t));
+  const dist = (x, y) => min(x - 168, 2478 - x, y - 171, 2541 - y);
+  if (!cache.fields) {
+    const raw = arr(4, () => new Float64Array(N));
+
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        if (dist((i + 0.5) * f, (j + 0.5) * f) > -15) continue;
+        let ind = (((j * f) / p) | 0) * nx + (((i * f) / p) | 0),
+          id = (j * W + i) * 3;
+        raw[3][ind]++;
+        for (let c = 0; c < 3; c++) raw[c][ind] += D[id + c];
+      }
+    function gauss(array, sigma) {
+      let r = Math.ceil(3 * sigma),
+        kernel = arr(2 * r + 1, (i) => Math.exp(-0.5 * ((i - r) / sigma) ** 2));
+      let f = new Float64Array(N),
+        g = new Float64Array(N);
+      for (let y = 0; y < ny; y++)
+        for (let x = 0; x < nx; x++) {
+          let i = y * nx + x;
+          if (dist(x * p, y * p) > r * p + 10) continue;
+          for (let q = max(-r, -x); q <= min(r, nx - 1 - x); q++)
+            f[i] += kernel[q + r] * array[i + q];
+        }
+      for (let y = 0; y < ny; y++)
+        for (let x = 0; x < nx; x++) {
+          let i = y * nx + x;
+          if (dist(x * p, y * p) > r * p + 10) continue;
+          for (let q = max(-r, -y); q <= min(r, ny - 1 - y); q++)
+            g[i] += kernel[q + r] * f[i + q * nx];
+        }
+      return g;
+    }
+    function field(sigma) {
+      let [r, g, b, m] = raw.map((a) => gauss(a, sigma));
+      return [r, g, b].map((a) => a.map((v, i) => v / (m[i] || 1)));
+    }
+    cache.fields = [field(1.05), field(3.3), field(6.5)];
+  }
+  let [f1, f2, f3] = cache.fields;
+  function read(a, x, y) {
+    x = lim(x / p - 0.5, nx - 1.0001);
+    y = lim(y / p - 0.5, ny - 1.0001);
+    let i = (y | 0) * nx + (x | 0),
+      u = x % 1,
+      v = y % 1;
+    return mix(mix(a[i], a[i + 1], u), mix(a[i + nx], a[i + nx + 1], u), v);
+  }
+  // Interpolate the illumination over the emulsion, sampling well inside the frame.
+  const mw = 77,
+    mh = 79,
+    mn = mw + 1;
+  let surface = (cache.surface ??= f3.map((a, c) => {
+    let u = new Float64Array(mn * (mh + 1));
+    for (let j = 0; j <= mh; j++)
+      for (let i = 0; i <= mw; i++) {
+        let x = 168 + i * 30,
+          y = 171 + j * 30,
+          o = j * mn + i;
+        let l = read(a, 111, y),
+          r = read(a, 2530, y),
+          t = read(a, x, 112),
+          b = read(a, x, 2574);
+        let v = mix(l, r, i / mw);
+        let qt = ease(min(i, mw - i) / 6),
+          qb = ease(min(i, mw - i) / 7);
+        u[o] =
+          v +
+          Math.exp(-j / 13) * (t - v) * qt +
+          Math.exp((j - mh) / 10) * (b - v) * qb;
+      }
+    let ref = u.slice();
+    for (let k = 0; k < 180; k++)
+      for (let j = 1; j < mh; j++)
+        for (let i = 1; i < mw; i++) {
+          let o = j * mn + i;
+          let sum = u[o - 1] + u[o + 1] + u[o - mn] + u[o + mn];
+          u[o] += 1.83 * ((sum + 0.018 * ref[o]) / 4.018 - u[o]);
+        }
+    return u;
+  }));
+  function white(a, x, y) {
+    x = lim((x - 168) / 30, mw - 0.0001);
+    y = lim((y - 171) / 30, mh - 0.0001);
+    let i = (y | 0) * mn + (x | 0),
+      u = x % 1,
+      v = y % 1;
+    return mix(mix(a[i], a[i + 1], u), mix(a[i + mn], a[i + mn + 1], u), v);
+  }
+
+  // Estimate contrast from the actual print (exclude the surrounding paper).
+  let hist = new Uint32Array(256),
+    count = 0;
+  for (let y = 7 * s; y < 83 * s; y += 4)
+    for (let x = 7 * s; x < 81 * s; x += 4) {
+      let i = (y * W + x) * 3;
+      hist[Math.round(0.213 * D[i] + 0.715 * D[i + 1] + 0.072 * D[i + 2])]++;
+      count++;
+    }
+  function quantile(q) {
+    let a = 0;
+    for (let i = 0; i < 256; i++) if ((a += hist[i]) >= q * count) return i;
+    return 255;
+  }
+  const autoContrast = Math.round(
+    max(0, min(15, (222 - (quantile(0.98) - quantile(0.02))) * 0.18)),
+  );
+  const contrast = opt.auto ? (opt.estimate ?? autoContrast) : opt.contrast;
+  // Two independent chromatic axes. Together they give neutral paper without
+  // estimating a gray world from the subject or applying the same gain twice.
+  const gains = surface.map(() => new Float32Array(mn * (mh + 1)));
+  for (let i = 0; i < gains[0].length; i++) {
+    let [r, g, b] = surface.map((c) => c[i]);
+    if (min(r, g, b) < 75) r = g = b = 226;
+    let lum = 0.213 * r + 0.715 * g + 0.072 * b;
+    let k = opt.tint ? Math.sqrt(g / r) : 1,
+      blue = opt.balance ? Math.sqrt(r * g) / b : 1;
+    let gain =
+      (lum / (0.213 * r * k + (0.715 * g) / k + 0.072 * b * blue)) *
+      Math.pow(226 / lum, opt.light / 100);
+    gains[0][i] = gain * k;
+    gains[1][i] = gain / k;
+    gains[2][i] = gain * blue;
+  }
+  for (let j = 0, o = 0; j < H; j++)
+    for (let i = 0; i < W; i++, o += 3) {
+      let x = (i + 0.5) * f,
+        y = (j + 0.5) * f,
+        d = dist(x, y),
+        photo = ease((d + 2.5) / 5);
+      let v0 = 0,
+        v1 = 0,
+        v2 = 0;
+      if (photo > 0) {
+        v0 = (D[o] + 14) * white(gains[0], x, y) - 14;
+        v1 = (D[o + 1] + 14) * white(gains[1], x, y) - 14;
+        v2 = (D[o + 2] + 14) * white(gains[2], x, y) - 14;
+        let l = 0.213 * v0 + 0.715 * v1 + 0.072 * v2;
+        let a = lim(l / 244),
+          delta = (contrast / 100) * (l - 163) * 4 * a * (1 - a);
+        v0 += delta;
+        v1 += delta;
+        v2 += delta;
+      }
+      for (let c = 0; c < 3; c++) {
+        let v = c === 0 ? v0 : c === 1 ? v1 : v2;
+        if (photo < 1) {
+          let narrow = read(f1[c], x, y),
+            broad = read(f2[c], x, y);
+          let strength = max(
+            0.15,
+            0.92 * (1 - ease((x - 42) / 52)),
+            0.68 * (1 - ease((3210 - y) / 60)),
+            0.74 * (1 - ease((2640 - x) / 40)),
+            0.62 * (1 - ease(y / 40)),
+          );
+          let shade = mix(broad, narrow, strength);
+          let paper =
+            238 +
+            0.024 * (shade - 222) +
+            (D[o + c] - shade) * Math.pow(232 / max(shade, 35), 0.63);
+          v = mix(mix(D[o + c], paper, opt.frame / 100), v, photo);
+        }
+        if (v > 247) v = 247 + 8 * (1 - Math.exp((247 - v) / 8));
+        out[(j * W + i) * 4 + 3] = 255;
+        out[(j * W + i) * 4 + c] = Math.round(lim(v, 255));
+      }
+    }
+  return { out, autoContrast };
+}
+// Run pixel operations in a dedicated thread, including when opened via file://.
+function processJob({ data }) {
+  try {
+    let { D, w, h, P, refine, s, opt, mode, geo, base } = data;
+    // Keep cached lighting data tied to the exact preview that produced it.
+    let key = data.key ?? ((self.serial || 0) + 1);
+    if (data.key == null) self.serial = key;
+    if (key !== self.lastKey || !self.cache) self.cache = {};
+    self.lastKey = key;
+    let confidence = 2000;
+    if (!base) {
+      self.cache = {};
+      if (!geo) {
+        if (!P) {
+          let found = detect(D, w, h);
+          P = found.P;
+          confidence = found.confidence;
+        }
+        geo = geometry(D, w, h, P, refine);
+        geo.good = geo.good && confidence > 810;
+      }
+      if (mode !== "outline") base = warp(D, w, h, geo, s);
+    }
+    let result = { geo, key };
+    let transfer = [];
+    if (base) {
+      let { out, autoContrast } = grade(base, s, opt, self.cache);
+      Object.assign(result, { out, autoContrast });
+      transfer.push(out.buffer);
+      if (s < 30) {
+        result.base = base;
+        transfer.push(base.buffer);
+      } else self.cache = {};
+    }
+    self.postMessage(result, transfer);
+  } catch (e) {
+    self.postMessage({ error: String(e) });
+  }
+}
+function imageWorker() {
+  let code =
+    [hom, detect, spline, geometry, warp, grade, processJob]
+      .map((f) => f.toString())
+      .join("\n") + "\nself.onmessage=processJob";
+  let url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+  let w = new Worker(url);
+  URL.revokeObjectURL(url);
+  return w;
+}
