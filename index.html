@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=4"><link rel="icon" href="mark.svg">
+<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=5"><link rel="icon" href="mark.svg">
 </head><body>
 <header><div class="bar">
 <h1><img src="mark.svg" alt="">Frame <b>600</b></h1><span class="sub">拍立得翻拍校正</span>
@@ -54,13 +54,14 @@
 
 <dialog id="guide"><div class="row"><h2>使用说明</h2><button id="close" aria-label="关闭"><i i="X"></i></button></div>
 <h3>01　导入翻拍图</h3><p>让相纸四角完整入镜，尽量选择与边框反差大的背景。支持批量导入 JPG、PNG、HEIC、HEIF、WebP、AVIF、BMP 和 GIF 等。动态照片和动画只取静帧。原始相机 RAW 文件请先转换成 JPEG。</p>
-<h3>02　基础校正</h3><p>自动识别 Polaroid 600 及富士 Instax Mini、Square 和 Wide。可在预览区下方切换相纸规格，每张照片独立保存。识别有误时可在「调整边框」中拖动四角到相纸最外沿，橙色实点表示左上角。可点「旋转」改变方向。</p>
+<h3>02　基础校正</h3><p>自动识别 Polaroid 600 及富士 Instax Mini、Square 和 Wide。可在预览区下方切换相纸规格，每张照片独立保存。识别有误时可在「调整边框」中拖动四角到相纸最外沿，橙色实点表示左上角。手机按住角点会自动显示 4 倍放大镜，将十字中心对准相纸外角，松手即可收起。可点「旋转」改变方向。</p>
 <p>白框用于估算翻拍阴影，Polaroid 600 还可以用它校正光源色偏。检测到金框、黑框或彩框会停用这些功能，保留边框原色。可在相纸尺寸旁手动指定边框类型。</p>
 <p>Instax 的「自动白平衡」默认关闭，开启后只根据画面内接近中性的颜色校正。Polaroid 600 的「自动校正绿粉偏色」仅根据画面内部估算显影温度引起的偏色，不取样边框。偏绿时加粉，偏粉时加绿，数值表示实际调节方向和幅度。所有边框都可用。画面本身以绿色或粉色为主时，可关闭自动校正，用「色调」微调。</p>
 <h3>03　手动调节</h3><p>手动调节只改变画面内部，可在自动对比度的基础上微调。色调向左偏绿，向右偏粉，可在自动校正基础上继续调节。双击任意滑块恢复该项默认值。开启同步时基础和手动设置应用到全部照片，每张照片独立识别边框。</p>
 <h3>04　分享与导出</h3><p>打开「添加背景」后，画面会放大铺满画布，相纸完整居中。可选清晰或模糊、画布比例和相纸大小。导出设置用于整个批次。关闭时按各自的相纸比例导出，每毫米 30 像素。</p>
 <p>保存全部会生成 ZIP。刷新或关闭页面会清空导入记录，请先保存成片。</p>
 <button id="demo">重新打开示例</button></dialog>
+<canvas id="loupe" hidden aria-hidden="true"></canvas>
 <div id="drop" hidden>松开以导入照片</div>
-<script src="coast.js?v=4"></script><script src="icons.js?v=4"></script><script src="engine.js?v=4"></script><script src="app.js?v=4"></script>
+<script src="coast.js?v=4"></script><script src="icons.js?v=4"></script><script src="engine.js?v=4"></script><script src="app.js?v=5"></script>
 </body></html>

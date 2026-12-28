@@ -288,6 +288,7 @@ function wait(t) {
   show("wait", !!t);
 }
 function lock(v) {
+  if (v) endCornerDrag();
   active = v;
   document
     .querySelectorAll("main button, main input,main select,#add,#demo")
@@ -609,6 +610,7 @@ $("blur").onclick = () => {
 };
 
 function draw() {
+  endCornerDrag();
   let c = mode === "after" ? preview : source;
   if (!c) return;
   if (mode === "after") c = compose(c);
@@ -761,6 +763,124 @@ async function add(files) {
   else if (batch.some((i) => i.review))
     notify("部分边框需要检查，请点击缩略图确认", 6000);
 }
+// The lens is a separate overlay. It never becomes part of the print canvas.
+const loupe = $("loupe");
+const mobileInput = matchMedia(
+  "(pointer: coarse) and (hover: none), (max-width: 760px), (max-height: 540px)",
+);
+let cornerDrag = null,
+  lensFrame = 0;
+function endCornerDrag(event) {
+  if (
+    !cornerDrag ||
+    (event?.pointerId != null && event.pointerId !== cornerDrag.id)
+  )
+    return;
+  const { button, id } = cornerDrag;
+  cornerDrag = null;
+  cancelAnimationFrame(lensFrame);
+  lensFrame = 0;
+  loupe.hidden = true;
+  if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
+}
+function renderLoupe() {
+  lensFrame = 0;
+  const d = cornerDrag;
+  if (!d?.magnify || mode !== "edit" || !source) return;
+  const rect = paper.getBoundingClientRect(),
+    stage = view.getBoundingClientRect();
+  const [x, y] = handlePoints[d.index];
+  const left = Math.max(0, stage.left) + 12,
+    right = Math.min(innerWidth, stage.right) - 12;
+  const top = Math.max(0, stage.top) + 12;
+  const bottom =
+    Math.min(innerHeight, $("editing").getBoundingClientRect().top) - 10;
+  const size = Math.floor(Math.min(148, (right - left) * 0.43, bottom - top));
+  if (size < 64) {
+    loupe.hidden = true;
+    return;
+  }
+  // Stay on the opposite side, with a dead zone so small moves don't flip it.
+  const mid = (left + right) / 2;
+  if (d.x < mid - 20) d.right = true;
+  if (d.x > mid + 20) d.right = false;
+  const lx = d.right ? right - size : left;
+  const ly =
+    Math.hypot(d.x - lx - size / 2, d.y - top - size / 2) < size / 2 + 53
+      ? bottom - size
+      : top;
+  const pixels =
+    2 * Math.round((size * Math.min(window.devicePixelRatio || 1, 3)) / 2);
+  if (loupe.width !== pixels || loupe.height !== pixels)
+    loupe.width = loupe.height = pixels;
+  loupe.style.width = loupe.style.height = size + "px";
+  loupe.style.transform = "translate3d(" + lx + "px," + ly + "px,0)";
+  const g = loupe.getContext("2d"),
+    r = size / 2;
+  g.setTransform(pixels / size, 0, 0, pixels / size, pixels / 2, pixels / 2);
+  g.fillStyle = "#575955";
+  g.fillRect(-r, -r, size, size);
+  // Sample the unmarked source at the real corner, including near image edges.
+  const sw = (size * source.width) / (4 * rect.width),
+    sh = (size * source.height) / (4 * rect.height);
+  const ox = x * source.width - sw / 2,
+    oy = y * source.height - sh / 2;
+  const sx = Math.max(0, ox),
+    sy = Math.max(0, oy);
+  const cw = Math.min(source.width, ox + sw) - sx,
+    ch = Math.min(source.height, oy + sh) - sy;
+  g.drawImage(
+    source,
+    sx,
+    sy,
+    cw,
+    ch,
+    -r + ((sx - ox) * size) / sw,
+    -r + ((sy - oy) * size) / sh,
+    (cw * size) / sw,
+    (ch * size) / sh,
+  );
+  g.beginPath();
+  for (const step of [1, 3]) {
+    const [u, v] = handlePoints[(d.index + step) % 4];
+    const dx = (u - x) * rect.width,
+      dy = (v - y) * rect.height;
+    const length = Math.hypot(dx, dy) || 1;
+    g.moveTo((21 * dx) / length, (21 * dy) / length);
+    g.lineTo((r * dx) / length, (r * dy) / length);
+  }
+  g.strokeStyle = "rgba(255,95,38,0.86)";
+  g.lineWidth = 1.5;
+  g.stroke();
+  // Leave the centre clear so the actual paper corner stays visible.
+  g.beginPath();
+  for (const [dx, dy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
+    g.moveTo(dx * 4, dy * 4);
+    g.lineTo(dx * 18, dy * 18);
+  }
+  g.lineWidth = 3.5;
+  g.strokeStyle = "rgba(0,0,0,0.75)";
+  g.stroke();
+  g.lineWidth = 1.7;
+  g.strokeStyle = "#fff";
+  g.stroke();
+  loupe.hidden = false;
+}
+function scheduleLoupe() {
+  if (cornerDrag?.magnify && !lensFrame)
+    lensFrame = requestAnimationFrame(renderLoupe);
+}
+window.addEventListener("blur", endCornerDrag);
+window.addEventListener("pagehide", endCornerDrag);
+document.addEventListener("visibilitychange", endCornerDrag);
+window.addEventListener("resize", scheduleLoupe);
+window.addEventListener("scroll", scheduleLoupe, { passive: true });
+
 function handles() {
   function reposition() {
     $("poly").setAttribute(
@@ -777,18 +897,54 @@ function handles() {
     b.className = "handle" + (i === 0 ? " first" : "");
     b.ariaLabel = ["左上角", "右上角", "右下角", "左下角"][i];
     b.onpointerdown = (e) => {
+      if (cornerDrag || active || e.button !== 0 || e.isPrimary === false)
+        return;
       b.setPointerCapture(e.pointerId);
       e.stopPropagation();
+      const rect = paper.getBoundingClientRect();
+      const direct = e.pointerType === "touch" || e.pointerType === "pen";
+      const magnify = direct && mobileInput.matches;
+      cornerDrag = {
+        id: e.pointerId,
+        button: b,
+        index: i,
+        magnify,
+        x: e.clientX,
+        y: e.clientY,
+        right: e.clientX < rect.left + rect.width / 2,
+        offsetX: direct
+          ? e.clientX - rect.left - handlePoints[i][0] * rect.width
+          : 0,
+        offsetY: direct
+          ? e.clientY - rect.top - handlePoints[i][1] * rect.height
+          : 0,
+      };
+      if (magnify) {
+        show("notice", false);
+        renderLoupe();
+      }
     };
     b.onpointermove = (e) => {
-      if (!b.hasPointerCapture(e.pointerId)) return;
-      let r = paper.getBoundingClientRect();
+      const d = cornerDrag;
+      if (
+        !d ||
+        d.id !== e.pointerId ||
+        d.button !== b ||
+        !b.hasPointerCapture(e.pointerId)
+      )
+        return;
+      const rect = paper.getBoundingClientRect();
+      d.x = e.clientX;
+      d.y = e.clientY;
       handlePoints[i] = [
-        (e.clientX - r.x) / r.width,
-        (e.clientY - r.y) / r.height,
-      ].map((a) => Math.max(0, Math.min(1, a)));
+        (d.x - rect.left - d.offsetX) / rect.width,
+        (d.y - rect.top - d.offsetY) / rect.height,
+      ].map((v) => Math.max(0, Math.min(1, v)));
       reposition();
+      scheduleLoupe();
     };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = endCornerDrag;
+    b.oncontextmenu = (e) => e.preventDefault();
     b.onkeydown = (e) => {
       let d = {
         ArrowLeft: [-1, 0],
