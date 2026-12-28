@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=2"><link rel="icon" href="mark.svg">
+<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=3"><link rel="icon" href="mark.svg">
 </head><body>
 <header><div class="bar">
 <h1><img src="mark.svg" alt="">Frame <b>600</b></h1><span class="sub">拍立得翻拍校正</span>
@@ -32,12 +32,12 @@
 </div></section>
 <section class="panel manual">
 <div class="row"><button class="head" aria-controls="manual" aria-expanded="false"><i i="SunMedium"></i>手动调节<i i="ChevronDown"></i></button><button class="quiet" id="zero" hidden><i i="RotateCcw"></i>重置</button></div>
-<div id="manual" hidden><p>仅调整画面，保留相纸边框。</p><div id="edits"></div></div>
+<div id="manual" hidden><p>仅调整画面，保留相纸边框。双击滑块可复位。</p><div id="edits"></div></div>
 </section>
 <section class="panel save">
 <div class="row"><button class="head" aria-controls="export" aria-expanded="true"><i i="Download"></i>导出<i i="ChevronDown"></i></button><span class="size" id="dims">2640 × 3210 px</span></div>
 <div id="export">
-<label class="shareline">照片内容背景<input type="checkbox" role="switch" id="share"></label>
+<label class="shareline">添加背景<input type="checkbox" role="switch" id="share"></label>
 <div id="shareconfig" hidden>
 <div class="row"><label for="ratio">画布比例</label><select id="ratio">
 <option>4:5</option><option>1:1</option><option>3:4</option><option>9:16</option><option>2:3</option><option>4:3</option><option>3:2</option><option>16:9</option></select></div>
@@ -54,11 +54,12 @@
 <dialog id="guide"><div class="row"><h2>使用说明</h2><button id="close" aria-label="关闭"><i i="X"></i></button></div>
 <h3>01　导入翻拍图</h3><p>让相纸四角完整入镜，尽量选择与边框反差大的背景。支持批量导入 JPG、PNG、HEIC、HEIF、WebP、AVIF、BMP 和 GIF 等。动态照片和动画只取静帧。原始相机 RAW 文件请先转换成 JPEG。</p>
 <h3>02　基础校正</h3><p>按 600 相纸比例识别边框。识别有误时可在「调整边框」中拖动四角到相纸最外沿，橙色实点表示左上角。可点「旋转」改变方向。</p>
-<p>白框用于估算白平衡、红绿偏色和翻拍阴影。检测到金框、黑框或彩框会停用这些功能，保留边框原色。可在 Polaroid 600 旁手动指定边框类型。自动对比度单独依据画面计算。</p>
-<h3>03　手动调节</h3><p>手动调节只改变画面内部，可在自动对比度的基础上微调。双击滑块恢复零值。开启同步时基础和手动设置应用到全部照片，每张照片独立识别边框。</p>
-<h3>04　分享与导出</h3><p>打开「照片内容背景」后，画面会放大铺满画布，相纸完整居中。可选清晰或模糊、画布比例和相纸大小。导出设置用于整个批次。关闭时按原相纸比例导出 2640 × 3210 像素。</p>
+<p>白框用于校正翻拍时的光源色偏和阴影。检测到金框、黑框或彩框会停用这些功能，保留边框原色。可在 Polaroid 600 旁手动指定边框类型。</p>
+<p>「自动校正绿粉偏色」仅根据画面内部估算显影温度引起的偏色，不取样边框。偏绿时加粉，偏粉时加绿，数值表示实际调节方向和幅度。所有边框都可用。画面本身以绿色或粉色为主时，可关闭自动校正，用「色调」微调。</p>
+<h3>03　手动调节</h3><p>手动调节只改变画面内部，可在自动对比度的基础上微调。色调向左偏绿，向右偏粉，可在自动校正基础上继续调节。双击任意滑块恢复该项默认值。开启同步时基础和手动设置应用到全部照片，每张照片独立识别边框。</p>
+<h3>04　分享与导出</h3><p>打开「添加背景」后，画面会放大铺满画布，相纸完整居中。可选清晰或模糊、画布比例和相纸大小。导出设置用于整个批次。关闭时按原相纸比例导出 2640 × 3210 像素。</p>
 <p>保存全部会生成 ZIP。刷新或关闭页面会清空导入记录，请先保存成片。</p>
 <button id="demo">重新打开示例</button></dialog>
 <div id="drop" hidden>松开以导入照片</div>
-<script src="coast.js?v=2"></script><script src="icons.js?v=2"></script><script src="engine.js?v=2"></script><script src="app.js?v=2"></script>
+<script src="coast.js?v=3"></script><script src="icons.js?v=3"></script><script src="engine.js?v=3"></script><script src="app.js?v=3"></script>
 </body></html>

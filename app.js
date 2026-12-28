@@ -46,8 +46,8 @@ document
   .querySelectorAll("[i]")
   .forEach((e) => (e.outerHTML = icons[e.getAttribute("i")]));
 for (let [id, label, desc] of [
-  ["balance", "自动白平衡", "以相纸白框为参照，校准冷暖色温"],
-  ["tint", "自动校准红绿偏色", "按白框实测的红绿比例消除偏色"],
+  ["balance", "自动白平衡", "用白框校正翻拍光源的色偏"],
+  ["tint", "自动校正绿粉偏色", "只根据画面估算显影温度引起的偏色，正值往粉调，负值往绿调"],
   ["auto", "自动校准对比度", "根据照片明暗范围自动选择轻微的对比度增幅"],
 ]) {
   $("switches").insertAdjacentHTML(
@@ -56,7 +56,11 @@ for (let [id, label, desc] of [
       desc +
       '">' +
       label +
-      (id === "auto" ? '<small id="est"></small>' : "") +
+      (id === "auto"
+        ? '<small id="est"></small>'
+        : id === "tint"
+          ? '<small id="cast"></small>'
+          : "") +
       '<input type="checkbox" role="switch" id="' +
       id +
       '" checked></label>',
@@ -84,12 +88,68 @@ for (const [id, label] of Object.entries({
       defaults[id] +
       '"></label>',
   );
-  $(id).ondblclick = () => {
-    if (!active && !$(id).disabled) {
-      current.opt[id] = defaults[id];
-      adjust();
-    }
+}
+// Touch browsers do not consistently dispatch dblclick on a native range.
+// Recognize two short stationary taps, ignoring drags, page scrolls and pinches.
+for (const el of document.querySelectorAll('input[type="range"]')) {
+  const resetValue = () => {
+    if (active || el.disabled || !current) return;
+    el.value = el.defaultValue;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  el.title = "双击恢复默认值";
+  el.ondblclick = resetValue;
+  let start, previous;
+  const distance = (a, b) =>
+    Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const cancel = () => {
+    start = previous = null;
+  };
+  el.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) return cancel();
+      start = { point: e.touches[0], time: e.timeStamp };
+    },
+    { passive: true },
+  );
+  el.addEventListener(
+    "touchmove",
+    (e) => {
+      if (
+        !start ||
+        e.touches.length !== 1 ||
+        distance(start.point, e.touches[0]) > 10
+      )
+        cancel();
+    },
+    { passive: true },
+  );
+  el.addEventListener("touchcancel", cancel);
+  el.addEventListener(
+    "touchend",
+    (e) => {
+      const point = e.changedTouches[0];
+      if (
+        !start ||
+        e.touches.length ||
+        e.timeStamp - start.time > 280 ||
+        distance(start.point, point) > 10
+      )
+        return cancel();
+      start = null;
+      if (
+        previous &&
+        e.timeStamp - previous.time < 360 &&
+        distance(previous.point, point) < 30
+      ) {
+        if (e.cancelable) e.preventDefault();
+        cancel();
+        resetValue();
+      } else previous = { point, time: e.timeStamp };
+    },
+    { passive: false },
+  );
 }
 for (let b of document.querySelectorAll(".head")) {
   b.onclick = () => {
@@ -120,7 +180,7 @@ function controls() {
   show("guard", protect);
   for (let [id, val] of Object.entries(opt)) {
     let el = $(id),
-      disabled = protect && ["balance", "tint", "frame", "light"].includes(id);
+      disabled = protect && ["balance", "frame", "light"].includes(id);
     el.disabled = active || disabled;
     if (el.type === "checkbox") el.checked = !disabled && val;
     else {
@@ -133,6 +193,15 @@ function controls() {
           : v + "%";
     }
   }
+  const amount = current?.tintAmount;
+  $("cast").textContent =
+    !opt.tint || amount == null
+      ? ""
+      : amount > 0
+        ? "向粉 +" + amount
+        : amount < 0
+          ? "向绿 " + amount
+          : "0";
   $("est").textContent =
     opt.auto && current?.estimate != null ? "+" + current.estimate : "";
 }
@@ -497,6 +566,7 @@ function setMode(m) {
   draw();
 }
 function savePreview(item, res) {
+  item.tintAmount = res.tintAmount;
   item.estimate = res.autoContrast;
   item.detected = res.detected;
   let c = fromResult(res, 10);
@@ -886,7 +956,11 @@ async function exportFiles(many) {
       let res = await job({
         ...pixels(src),
         s: 30,
-        opt: { ...settings(item), estimate: item.estimate },
+        opt: {
+          ...settings(item),
+          estimate: item.estimate,
+          tintEstimate: item.tintAmount,
+        },
         P: scaled(item.P, src),
         refine: false,
       });

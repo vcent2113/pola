@@ -1114,3 +1114,47 @@ footer {
     overflow-anchor: none;
   }
 }
+
+input[type="range"] {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (max-width: 760px), (any-pointer: coarse) {
+  input[type="range"],
+  #temperature,
+  #hue {
+    height: 48px;
+    margin: 0;
+    background-size: 100% 8px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 30px;
+    height: 30px;
+    border-width: 3px;
+    box-shadow: 0 2px 5px #21180c29;
+  }
+  input[type="range"]::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 30px;
+    height: 30px;
+    border-width: 3px;
+    box-shadow: 0 2px 5px #21180c29;
+  }
+  #sliders,
+  #edits {
+    gap: 8px;
+  }
+  #sliders {
+    padding-bottom: 6px;
+  }
+  #sliders label,
+  #edits label,
+  #shareconfig label:has(input) {
+    font-size: 15px;
+  }
+  output {
+    font-size: 14px;
+  }
+}

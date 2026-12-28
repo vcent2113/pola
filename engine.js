@@ -595,6 +595,92 @@ function warp(D, w, h, geo, s) {
     }
   return out;
 }
+// Sample the raw rectified image before any white-frame, lighting or contrast operation.
+// R-B represents warmth. The orthogonal G-(R+B)/2 signal is positive for
+// green. Convert each observation to exactly the units of the tint slider.
+function estimateTint(rgb, s) {
+  const W = 88 * s,
+    tiles = 12,
+    bins = tiles * tiles;
+  const cells = Array.from({ length: 3 * bins }, () => []);
+  const step = Math.max(1, Math.round(0.4 * s));
+  for (let y = 7 * s; y < 83 * s; y += step)
+    for (let x = 7 * s; x < 81 * s; x += step) {
+      const i = 3 * (y * W + x);
+      const r = rgb[i],
+        g = rgb[i + 1],
+        b = rgb[i + 2];
+      if (Math.min(r, g, b) < 6 || Math.max(r, g, b) > 249) continue;
+      const l = 0.213 * r + 0.715 * g + 0.072 * b;
+      if (l < 26 || l > 235) continue;
+      const strength = tintResponse(l);
+      const warmth = Math.abs(r - b) / strength;
+      const amount = (g - (r + b) / 2) / (0.535 * strength);
+      if (warmth > 38 || Math.abs(amount) > 156) continue;
+      const band = l < 83 ? 0 : l < 169 ? 1 : 2;
+      const row = Math.floor(((y / s - 7) * tiles) / 76);
+      const col = Math.floor(((x / s - 7) * tiles) / 74);
+      cells[band * bins + row * tiles + col].push([amount, warmth]);
+    }
+  // A large area of foliage or a pink wall must not outweigh evidence in
+  // several tonal ranges. Cap each tile, then balance the three ranges.
+  const bands = [[], [], []];
+  function median(a) {
+    a.sort((x, y) => x - y);
+    return (a[a.length >> 1] + a[(a.length - 1) >> 1]) / 2;
+  }
+  for (let i = 0; i < cells.length; i++) {
+    const points = cells[i];
+    if (points.length < 8) continue;
+    const m = median(points.map((p) => p[0]));
+    const warm = median(points.map((p) => p[1]));
+    const weight =
+      Math.min(1, points.length / 24) / (1 + (warm / 18) ** 2 + (m / 68) ** 4);
+    bands[Math.floor(i / bins)].push([m, weight]);
+  }
+  let samples = [],
+    evidence = 0,
+    ranges = 0;
+  for (const group of bands) {
+    const sum = group.reduce((a, p) => a + p[1], 0);
+    if (sum >= 2) ranges++;
+    evidence += sum;
+    for (const [v, w] of group) samples.push([v, w / Math.max(12, sum)]);
+  }
+  if (evidence < 2) return 0;
+  samples.sort((a, b) => a[0] - b[0]);
+  const total = samples.reduce((a, p) => a + p[1], 0);
+  let acc = 0,
+    center = 0;
+  for (const [v, w] of samples) {
+    acc += w;
+    if (acc >= total / 2) {
+      center = v;
+      break;
+    }
+  }
+  // Downweight incompatible colors and reduce correction for ambiguous casts.
+  let weight = 0,
+    value = 0;
+  for (const [v, w] of samples) {
+    const k = w / (1 + ((v - center) / 18) ** 2);
+    value += v * k;
+    weight += k;
+  }
+  const confidence =
+    Math.min(1, evidence / 16) *
+    Math.min(1, weight / total / 0.75) *
+    (ranges >= 2 ? 1 : 0.55);
+  const result = (value / weight) * confidence * 0.9;
+  return Math.abs(result) < 3
+    ? 0
+    : Math.round(Math.max(-65, Math.min(65, result)));
+}
+
+function tintResponse(l) {
+  return 0.3 + 0.7 * (1 - Math.abs(l / 127.5 - 1));
+}
+
 // Apply creative adjustments only inside the fitted 77 x 79 mm window.
 // A short inward feather keeps the exact outside pixels, including the inner rim.
 function manualGrade(out, s, p) {
@@ -628,9 +714,10 @@ function manualGrade(out, s, p) {
     y1 = Math.round(84.7 * s);
   let curve = new Float32Array(256),
     colors = [
-      0.47 * temperature + 0.21 * hue,
-      -0.05 * temperature - 0.31 * hue,
-      -0.48 * temperature + 0.24 * hue,
+      // Offset G against R+B without changing luminance or the R-B axis.
+      0.47 * temperature + 0.382525 * hue,
+      -0.05 * temperature - 0.152475 * hue,
+      -0.48 * temperature + 0.382525 * hue,
     ];
   for (let i = 0; i < 256; i++) {
     const v = i / 255;
@@ -652,7 +739,7 @@ function manualGrade(out, s, p) {
         1,
         Math.min(x - x0, x1 - x - 1, y - y0, y1 - y - 1) / (s * 0.12),
       );
-      const strength = 0.3 + 0.7 * (1 - Math.abs(l / 127.5 - 1));
+      const strength = tintResponse(l);
       for (let j = 0; j < 3; j++)
         out[a + j] += blend * (curve[l] + colors[j] * strength);
     }
@@ -799,21 +886,16 @@ function grade(D, s, opt, cache = {}) {
       }
     return { out, autoContrast };
   }
-  // Two independent chromatic axes. Together they give neutral paper without
-  // estimating a gray world from the subject or applying the same gain twice.
+  // Neutralize capture lighting from the paper independently of film tint.
   const gains = surface.map(() => new Float32Array(mn * (mh + 1)));
   for (let i = 0; i < gains[0].length; i++) {
     let [r, g, b] = surface.map((c) => c[i]);
     if (min(r, g, b) < 75) r = g = b = 226;
     let lum = 0.213 * r + 0.715 * g + 0.072 * b;
-    let k = opt.tint ? Math.sqrt(g / r) : 1,
-      blue = opt.balance ? Math.sqrt(r * g) / b : 1;
-    let gain =
-      (lum / (0.213 * r * k + (0.715 * g) / k + 0.072 * b * blue)) *
-      Math.pow(226 / lum, opt.light / 100);
-    gains[0][i] = gain * k;
-    gains[1][i] = gain / k;
-    gains[2][i] = gain * blue;
+    const gain = Math.pow(226 / lum, opt.light / 100);
+    gains[0][i] = gain * (opt.balance ? lum / r : 1);
+    gains[1][i] = gain * (opt.balance ? lum / g : 1);
+    gains[2][i] = gain * (opt.balance ? lum / b : 1);
   }
   for (let j = 0, o = 0; j < H; j++)
     for (let i = 0; i < W; i++, o += 3) {
@@ -887,6 +969,8 @@ function processJob({ data }) {
     let result = { geo, key };
     let transfer = [];
     if (base) {
+      const tintAmount = (self.cache.tintAmount ??=
+        opt.tintEstimate ?? estimateTint(base, s));
       let detected = opt.detected || kindOfPrint(base, s);
       let border = opt.border && opt.border !== "auto" ? opt.border : detected;
       result.detected = detected;
@@ -894,7 +978,6 @@ function processJob({ data }) {
         border,
         opt.frame,
         opt.balance,
-        opt.tint,
         opt.light,
         opt.auto,
         opt.estimate,
@@ -905,8 +988,9 @@ function processJob({ data }) {
       }
       let { out, autoContrast } = self.cache.basic;
       if (s < 30) out = out.slice();
-      manualGrade(out, s, opt);
-      Object.assign(result, { out, autoContrast });
+      const hue = (opt.hue || 0) + (opt.tint ? tintAmount : 0);
+      manualGrade(out, s, { ...opt, hue });
+      Object.assign(result, { out, autoContrast, tintAmount });
       transfer.push(out.buffer);
       if (s < 30) {
         result.base = base;
@@ -929,6 +1013,8 @@ function imageWorker() {
       spline,
       geometry,
       warp,
+      tintResponse,
+      estimateTint,
       manualGrade,
       grade,
       processJob,
