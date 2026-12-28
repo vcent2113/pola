@@ -4,6 +4,7 @@ const $ = (s) => document.getElementById(s),
 const basicDefaults = {
   balance: true,
   tint: true,
+  sceneWB: false,
   auto: true,
   frame: 100,
   light: 59,
@@ -47,7 +48,16 @@ document
   .forEach((e) => (e.outerHTML = icons[e.getAttribute("i")]));
 for (let [id, label, desc] of [
   ["balance", "自动白平衡", "用白框校正翻拍光源的色偏"],
-  ["tint", "自动校正绿粉偏色", "只根据画面估算显影温度引起的偏色，正值往粉调，负值往绿调"],
+  [
+    "tint",
+    "自动校正绿粉偏色",
+    "只根据画面估算显影温度引起的偏色，正值往粉调，负值往绿调",
+  ],
+  [
+    "sceneWB",
+    "自动白平衡",
+    "根据成像区内接近中性的颜色估算白平衡，保留边框原色",
+  ],
   ["auto", "自动校准对比度", "根据照片明暗范围自动选择轻微的对比度增幅"],
 ]) {
   $("switches").insertAdjacentHTML(
@@ -63,7 +73,7 @@ for (let [id, label, desc] of [
           : "") +
       '<input type="checkbox" role="switch" id="' +
       id +
-      '" checked></label>',
+      (basicDefaults[id] ? '" checked></label>' : '"></label>'),
   );
 }
 for (const [id, label] of Object.entries({
@@ -177,6 +187,23 @@ function controls() {
   $("detected").textContent = "自动 · " + borderNames[detected];
   $("border").value = override;
   $("film").dataset.border = kind;
+  const f = stock(current?.film),
+    instax = f.id !== "p600";
+  $("modelAuto").textContent =
+    "自动 · " + stock(current?.recognized || f.id).name;
+  $("stockName").textContent = f.name;
+  $("model").value = current?.manualFilm || "auto";
+  $("stockSize").textContent = f.w + " × " + f.h + " mm";
+  const px = Math.min(38 / f.h, 40 / f.w);
+  $("film").style.width = px * f.w + "px";
+  $("film").style.height = px * f.h + "px";
+  $("film").style.padding = px * f.y + "px 0 0 " + px * f.x + "px";
+  $("film").firstElementChild.style.width = f.iw * px + "px";
+  $("film").firstElementChild.style.height = f.ih * px + "px";
+  $("balance").parentElement.hidden = instax;
+  $("tint").parentElement.hidden = instax;
+  $("sceneWB").parentElement.hidden = !instax;
+  $("dims").textContent = dimensions(true).join(" × ") + " px";
   show("guard", protect);
   for (let [id, val] of Object.entries(opt)) {
     let el = $(id),
@@ -205,6 +232,36 @@ function controls() {
   $("est").textContent =
     opt.auto && current?.estimate != null ? "+" + current.estimate : "";
 }
+$("model").onchange = async () => {
+  if (active || !source || !current?.P) {
+    controls();
+    return;
+  }
+  const chosen = $("model").value,
+    manual = chosen === "auto" ? undefined : chosen;
+  lock(true);
+  wait("正在按相纸规格校正…");
+  try {
+    const res = await job({
+      ...pixels(source),
+      P: scaled(current.P, source),
+      refine: false,
+      s: 10,
+      film: manual,
+      opt: { ...settings(current), detected: undefined },
+    });
+    current.manualFilm = manual;
+    current.review = !res.geo.good;
+    savePreview(current, res);
+    setMode("after");
+    roll();
+    if (current.review) notify("请核对相纸规格和四角位置");
+  } catch (e) {
+    notify("切换相纸规格失败，请检查边框");
+  } finally {
+    lock(false);
+  }
+};
 $("border").onchange = () => {
   current.border = $("border").value;
   adjust();
@@ -362,7 +419,9 @@ function job(data) {
   return task;
 }
 function fromResult(res, s) {
-  let c = make(88 * s, 107 * s);
+  const f = stock(res.film);
+  let c = make(f.w * s, f.h * s);
+  c.stock = f;
   c.getContext("2d").putImageData(
     new ImageData(res.out, c.width, c.height),
     0,
@@ -371,8 +430,8 @@ function fromResult(res, s) {
   return c;
 }
 function thumb(c) {
-  let t = make(120, 146);
-  t.getContext("2d").drawImage(c, 0, 0, 120, 146);
+  let t = make(Math.round((146 * c.width) / c.height), 146);
+  t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
   return t.toDataURL("image/jpeg", 0.9);
 }
 function roll() {
@@ -384,7 +443,7 @@ function roll() {
     if (item === current) t.className = "current";
     let pick = document.createElement("button");
     pick.className = "pick";
-    pick.title = item.name;
+    pick.title = item.name + (item.film ? " · " + stock(item.film).name : "");
     if (item.thumb) {
       let img = new Image();
       img.src = item.thumb;
@@ -451,7 +510,11 @@ function layout() {
 // reduced resolution for consistent blur on browsers without CanvasFilter.
 let soft = true;
 function dimensions(full) {
-  if (!$("share").checked) return full ? [2640, 3210] : [880, 1070];
+  if (!$("share").checked) {
+    const f = stock(current?.film),
+      s = full ? 30 : 10;
+    return [f.w * s, f.h * s];
+  }
   const [x, y] = $("ratio").value.split(":").map(Number);
   const unit = Math.floor((full ? 3240 : 1080) / Math.max(x, y));
   return [unit * x, unit * y];
@@ -490,13 +553,19 @@ function compose(c, full = false) {
   const [W, H] = dimensions(full),
     result = make(W, H),
     g = result.getContext("2d");
-  const s = c.width / 88,
-    tw = 76.2 * s,
-    th = 78.2 * s,
+  const f = c.stock,
+    s = c.width / f.w,
+    tw = (f.iw - 0.8) * s,
+    th = (f.ih - 0.8) * s,
     fit = Math.max(W / tw, H / th),
     sw = W / fit,
     sh = H / fit;
-  const crop = [44.1 * s - sw / 2, 45.2 * s - sh / 2, sw, sh];
+  const crop = [
+    (f.x + f.iw / 2) * s - sw / 2,
+    (f.y + f.ih / 2) * s - sh / 2,
+    sw,
+    sh,
+  ];
   g.imageSmoothingQuality = "high";
   if (soft) {
     const scale = 510 / Math.max(W, H),
@@ -547,6 +616,7 @@ function draw() {
   canvas.height = c.height;
   ctx.drawImage(c, 0, 0);
   show("zoom", mode !== "edit");
+  show("paperChoice", mode !== "edit");
   show("editing", mode === "edit");
   show("guides", mode === "edit");
   for (let id of ["before", "after"]) $(id).classList.toggle("on", id === mode);
@@ -566,6 +636,9 @@ function setMode(m) {
   draw();
 }
 function savePreview(item, res) {
+  item.film = res.film;
+  if (!item.manualFilm) item.recognized = res.film;
+  item.wb = res.wb;
   item.tintAmount = res.tintAmount;
   item.estimate = res.autoContrast;
   item.detected = res.detected;
@@ -585,6 +658,7 @@ async function processOne(item) {
       ...pixels(c),
       s: 10,
       opt: { ...settings(item), detected: undefined },
+      film: item.manualFilm || item.film,
       P: item.P && scaled(item.P, c),
       refine: !item.P,
     });
@@ -748,7 +822,11 @@ $("cancel").onclick = () => setMode("after");
 $("detectAgain").onclick = async () => {
   lock(true);
   try {
-    let r = await job({ ...pixels(source), mode: "outline" });
+    let r = await job({
+      ...pixels(source),
+      film: current.manualFilm,
+      mode: "outline",
+    });
     handlePoints = normalized(r.geo.P, source);
     draw();
   } finally {
@@ -771,6 +849,7 @@ $("apply").onclick = async () => {
       ...pixels(source),
       s: 10,
       opt: { ...settings(current), detected: undefined },
+      film: current.manualFilm,
       P: scaled(handlePoints, source),
       refine: false,
     });
@@ -826,7 +905,13 @@ function adjust() {
   timer = setTimeout(async () => {
     if (seq !== version || item !== current || active) return;
     try {
-      let r = await job({ base, key: item.key, s: 10, opt: settings(item) });
+      let r = await job({
+        base,
+        key: item.key,
+        film: item.film,
+        s: 10,
+        opt: settings(item),
+      });
       if (item === current && seq === version && !active && mode !== "edit") {
         savePreview(item, r);
         roll();
@@ -849,7 +934,7 @@ $("reset").onclick = () => {
 $("same").onchange = () => {
   if ($("same").checked) {
     adjust();
-    notify("当前校正参数已同步，边框按照片单独保留");
+    notify("已同步调节参数，相纸规格和边框按照片保留");
   }
 };
 $("more").onclick = $("add").onclick = () => $("files").click();
@@ -956,10 +1041,12 @@ async function exportFiles(many) {
       let res = await job({
         ...pixels(src),
         s: 30,
+        film: item.film,
         opt: {
           ...settings(item),
           estimate: item.estimate,
           tintEstimate: item.tintAmount,
+          wbEstimate: item.wb,
         },
         P: scaled(item.P, src),
         refine: false,
@@ -970,7 +1057,7 @@ async function exportFiles(many) {
       c.width = 1;
       let stem =
         item.name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_") +
-        "-600";
+        (item.film === "p600" ? "-600" : "-instax-" + item.film);
       let name = stem + "." + format,
         n = 1;
       while (results.some((x) => x.name === name))

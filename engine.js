@@ -1,3 +1,164 @@
+// All coordinates are millimetres. Trace the photographed window around the
+// nominal margins, then remap it to its own stock's image and paper sizes.
+function stock(id = "p600") {
+  const [name, w, h, iw, ih, x, y] = {
+    p600: ["Polaroid 600", 88, 107, 77, 79, 5.6, 5.7],
+    mini: ["Instax Mini", 54, 86, 46, 62, 4, 7],
+    square: ["Instax Square", 72, 86, 62, 62, 5, 7],
+    wide: ["Instax Wide", 108, 86, 99, 62, 4.5, 7],
+  }[id];
+  return { id, name, w, h, iw, ih, x, y, right: x + iw, bottom: y + ih };
+}
+function stocks() {
+  return ["p600", "mini", "square", "wide"].map(stock);
+}
+function shapeError(ratio) {
+  return Math.min(
+    ...stocks().map((f) => Math.abs(Math.log((ratio * f.h) / f.w))),
+  );
+}
+// Compare measured inner transitions on all sides. In particular, Square and
+// 600 have similar outer proportions but different top and side borders.
+function identify(D, w, h, P, forced, orient = true) {
+  let options = [];
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (let turn = 0; turn < (orient ? 4 : 1); turn++) {
+    const Q = P.slice(turn).concat(P.slice(0, turn)),
+      map = hom(Q);
+    const ratio =
+      (len(Q[0], Q[1]) + len(Q[2], Q[3])) / (len(Q[1], Q[2]) + len(Q[3], Q[0]));
+    const margins = [];
+    for (let side = 0; side < 4; side++) {
+      const peaks = [];
+      for (let j = 0; j < 23; j++) {
+        const t = 0.14 + (0.56 * j) / 22;
+        const index = (d) => {
+          const [u, v] = map(
+            ...[
+              [t, d],
+              [1 - d, t],
+              [t, 1 - d],
+              [d, t],
+            ][side],
+          );
+          return (
+            (Math.max(0, Math.min(h - 1, v | 0)) * w +
+              Math.max(0, Math.min(w - 1, u | 0))) *
+            4
+          );
+        };
+        const ref = index(0.022);
+        const diff = (a, b) =>
+          Math.max(
+            Math.abs(D[a] - D[b]),
+            Math.abs(D[a + 1] - D[b + 1]),
+            Math.abs(D[a + 2] - D[b + 2]),
+          );
+        let peak = 0,
+          pos = 0;
+        for (let k = 28; k <= (side === 2 ? 270 : 121); k += 2) {
+          const d = k / 1000,
+            a = index(d - 0.003),
+            b = index(d + 0.003);
+          const strength =
+            (diff(a, b) + 0.36 * diff(index(d - 0.006), index(d + 0.006))) /
+            (1 + diff(ref, a) / 32);
+          if (strength > peak) {
+            peak = strength;
+            pos = d;
+          }
+        }
+        if (peak > 18) peaks.push(pos);
+      }
+      peaks.sort((a, b) => a - b);
+      margins.push([
+        peaks[peaks.length >> 1] || 0,
+        Math.min(1, peaks.length / 15),
+      ]);
+    }
+    for (const f of stocks()) {
+      if (forced && f.id !== forced) continue;
+      const expected = [
+        f.y / f.h,
+        1 - f.right / f.w,
+        1 - f.bottom / f.h,
+        f.x / f.w,
+      ];
+      const shape = Math.abs(Math.log((ratio * f.h) / f.w));
+      let score = -Math.min(2.5, shape * 3.9);
+      for (let i = 0; i < 4; i++) {
+        const [d, confidence] = margins[i];
+        const z = (d - expected[i]) / [0.014, 0.009, 0.017, 0.009][i];
+        score += confidence * Math.exp(-0.5 * z * z) * (i === 0 ? 1.28 : 1);
+      }
+      // Total border widths are invariant to a print window shifted on paper.
+      for (const i of [0, 1]) {
+        const measured = margins[i][0] + margins[i + 2][0];
+        const z =
+          (measured - expected[i] - expected[i + 2]) /
+          (i === 0 ? 0.011 : 0.009);
+        score +=
+          Math.min(margins[i][1], margins[i + 2][1]) *
+          Math.exp(-0.5 * z * z) *
+          0.92;
+      }
+      options.push({ P: Q, film: f.id, score, turn, margins });
+    }
+  }
+  options.sort((a, b) => b.score - a.score);
+  const top = options[0];
+  top.uncertain =
+    top.score < 0.55 ||
+    (!forced &&
+      top.score - options.find((a) => a.film !== top.film).score < 0.24);
+  return top;
+}
+// Estimate two-channel white balance from low-chroma patches of the image.
+// Cap the contribution of large objects and the magnitude of any adjustment.
+function imageBalance(rgb, s, f) {
+  const samples = [];
+  for (let j = 0; j < 10; j++)
+    for (let i = 0; i < 10; i++) {
+      let wr = 0,
+        wb = 0,
+        sum = 0;
+      for (let v = 0; v < 10; v++)
+        for (let u = 0; u < 10; u++) {
+          const x = Math.floor(
+            s * (f.x + 1 + ((i * 10 + u + 0.5) * (f.iw - 2)) / 100),
+          );
+          const y = Math.floor(
+            s * (f.y + 1 + ((j * 10 + v + 0.5) * (f.ih - 2)) / 100),
+          );
+          const k = 3 * (y * f.w * s + x),
+            r = rgb[k],
+            g = rgb[k + 1],
+            b = rgb[k + 2];
+          const hi = Math.max(r, g, b),
+            lo = Math.min(r, g, b);
+          if (lo < 25 || hi > 248 || hi - lo > hi * 0.38) continue;
+          const weight =
+            (lo / 200) ** 0.65 / (1 + ((hi - lo) / hi / 0.22) ** 2);
+          wr += Math.log(g / r) * weight;
+          wb += Math.log(g / b) * weight;
+          sum += weight;
+        }
+      if (sum >= 5) samples.push([wr / sum, wb / sum]);
+    }
+  const strength = 0.82 * Math.min(1, samples.length / 18);
+  const channel = (i) => {
+    if (!samples.length) return 1;
+    const a = samples.map((t) => t[i]).sort((a, b) => a - b);
+    return Math.exp(
+      strength * Math.max(-0.22, Math.min(0.22, a[a.length >> 1])),
+    );
+  };
+  const r = channel(0),
+    b = channel(1),
+    scale = 1 / (0.213 * r + 0.715 + 0.072 * b);
+  return [r * scale, scale, b * scale];
+}
+
 function hom(P) {
   let [[a, b], [c, d], [e, f], [g, h]] = P;
   let r = c - e,
@@ -15,7 +176,7 @@ function hom(P) {
 }
 // Find convex quadrilaterals from connected neutral paper at several exposures.
 // Independent border samples, taken away from the edges and specular highlights.
-function classify(get) {
+function classify(get, F = stock()) {
   let values = [],
     cool = 0,
     warm = 0,
@@ -26,10 +187,10 @@ function classify(get) {
       for (let offset of [1.6, 2.8, 3.9]) {
         const t = j / 32,
           xy = [
-            [88 * t, offset],
-            [88 - offset, 107 * t],
-            [88 * t, 107 - 4.6 * offset],
-            [offset, 107 * t],
+            [F.w * t, (F.y * offset) / 5.7],
+            [F.w - ((F.w - F.right) * offset) / 5.4, F.h * t],
+            [F.w * t, F.h - ((F.h - F.bottom) * offset) / 5],
+            [(F.x * offset) / 5.6, F.h * t],
           ][side];
         const [r, g, b] = get(...xy),
           hi = Math.max(r, g, b),
@@ -56,22 +217,22 @@ function classify(get) {
     return "color";
   return "white";
 }
-function kindAt(D, w, h, P) {
+function kindAt(D, w, h, P, F = stock()) {
   const f = hom(P);
   return classify((x, y) => {
-    let [u, v] = f(x / 88, y / 107);
+    let [u, v] = f(x / F.w, y / F.h);
     let p =
       4 *
       (Math.max(0, Math.min(h - 1, v | 0)) * w +
         Math.max(0, Math.min(w - 1, u | 0)));
     return [D[p], D[p + 1], D[p + 2]];
-  });
+  }, F);
 }
-function kindOfPrint(base, s) {
+function kindOfPrint(base, s, F = stock()) {
   return classify((x, y) => {
-    const p = (((y * s) | 0) * 88 * s + ((x * s) | 0)) * 3;
+    const p = (((y * s) | 0) * F.w * s + ((x * s) | 0)) * 3;
     return [base[p], base[p + 1], base[p + 2]];
-  });
+  }, F);
 }
 
 function detect(D, w, h) {
@@ -114,7 +275,7 @@ function detect(D, w, h) {
     );
     if (Math.min(...lengths) < Math.min(W, H) * 0.17) return;
     let ratio = (lengths[0] + lengths[2]) / (lengths[1] + lengths[3]);
-    if (ratio < 0.42 || ratio > 1.55) return;
+    if (ratio < 0.42 || ratio > 1.85) return;
     let map = hom(P),
       total = 0;
     function at(x, y, a = score) {
@@ -142,7 +303,7 @@ function detect(D, w, h) {
       }
       total += edge / 22;
     }
-    total += area * 95 - 240 * Math.abs(Math.log((ratio * 107) / 88));
+    total += area * 95 - 240 * shapeError(ratio);
     if (total > best) {
       best = total;
       poly = P.map(([x, y]) => [x * scale, y * scale]);
@@ -160,7 +321,7 @@ function detect(D, w, h) {
     if (
       Math.min(...length) < Math.min(W, H) * 0.18 ||
       ratio < 0.4 ||
-      ratio > 1.55
+      ratio > 1.85
     )
       return;
     const map = hom(P);
@@ -194,10 +355,10 @@ function detect(D, w, h) {
           const q = 4 * ((y | 0) * scale * w + (x | 0) * scale);
           return [D[q], D[q + 1], D[q + 2]];
         }
-        const mid = get(2.6),
+        const mid = get(2.0),
           inside = get(side === 2 ? 26 : 9),
           out = get(-2.5),
-          second = get(side === 2 ? 16 : 4.1);
+          second = get(side === 2 ? 15 : 3.1);
         if (!mid || !inside || !second) continue;
         const contrast = dist(second, inside);
         inner += contrast;
@@ -207,8 +368,7 @@ function detect(D, w, h) {
       }
       total += (inner * 1.35 + outer - 0.98 * flat) / 18;
     }
-    total +=
-      size * 100 + counts * 2.1 - 275 * Math.abs(Math.log((ratio * 107) / 88));
+    total += size * 100 + counts * 2.1 - 275 * shapeError(ratio);
     if (total > altScore) {
       altScore = total;
       alt = P.map(([x, y]) => [x * scale, y * scale]);
@@ -231,14 +391,88 @@ function detect(D, w, h) {
       );
   }
 
+  // A light desk can merge into the frame. Recover the outer corners from
+  // closed image windows and score the actual paper transitions around them.
+  function outerSupport(Q) {
+    const transform = hom(Q);
+    let supported = 0;
+    for (let side = 0; side < 4; side++) {
+      let hits = 0;
+      for (let j = 2; j < 19; j++) {
+        const t = j / 20;
+        const read = (d) => {
+          const [x, y] = transform(
+            ...[
+              [t, d],
+              [1 - d, t],
+              [t, 1 - d],
+              [d, t],
+            ][side],
+          );
+          return x < 0 || x >= W || y < 0 || y >= H
+            ? null
+            : score[(y | 0) * W + (x | 0)];
+        };
+        const inner = read(0.022),
+          outside = read(-0.025);
+        if (inner != null && outside != null && inner - outside > 30) hits++;
+      }
+      if (hits >= 9) supported++;
+    }
+    return supported;
+  }
+  function expandWindow(p) {
+    const area = (cross(p[0], p[1], p[2]) + cross(p[0], p[2], p[3])) / (2 * N);
+    if (area < 0.075 || area > 0.71) return;
+    const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const ratio =
+      (len(p[0], p[1]) + len(p[2], p[3])) / (len(p[1], p[2]) + len(p[3], p[0]));
+    const toImage = hom(p);
+    for (const f of stocks()) {
+      if (Math.abs(Math.log((ratio * f.ih) / f.iw)) > 0.21) continue;
+      const Q = [
+        [0, 0],
+        [f.w, 0],
+        [f.w, f.h],
+        [0, f.h],
+      ].map(([x, y]) => toImage((x - f.x) / f.iw, (y - f.y) / f.ih));
+      if (Q.some(([x, y]) => x < -2 || y < -2 || x > W + 2 || y > H + 2))
+        continue;
+      if (outerSupport(Q) >= 2) consider(Q);
+    }
+  }
+  const inverse = Float32Array.from(score, (a) => 255 - a);
+  // A sheet of paper behind a print can touch two or more image edges.
+  // An off-image sample provides no evidence for an outer paper edge. Only
+  // accept a frame-filling scan early if its inner transitions match a stock.
+  let checked = null;
+  function verifyCandidate() {
+    if (!poly || poly === checked) return;
+    checked = poly;
+    const touches = poly.filter(
+      ([x, y]) => Math.min(x, y, w - x, h - y) < Math.min(w, h) * 0.012,
+    ).length;
+    if (touches < 2 && best < 1120) return;
+    const match = identify(D, w, h, poly);
+    const support = match.margins.filter(
+      ([d, q], i) => q > 0.55 && d > 0.025 && (i === 2 ? d > 0.15 : d < 0.11),
+    ).length;
+    if (
+      (touches >= 2 && (match.score < 2.1 || support < 3)) ||
+      match.score < 0.55
+    )
+      best = Math.min(760, best - 720);
+  }
   let seen = new Uint8Array(N),
     q = new Int32Array(N);
   for (const [mask, thresholds] of [
     [score, [126, 150, 175, 105, 192, 80, 210, 62, 49]],
+    [inverse, [48, 64, 78, 84, 92, 107, 128, 155]],
     [dark, [204, 170, 143]],
     [chroma, [47, 80, 115]],
     [smooth, [225, 240]],
   ]) {
+    if (mask !== score) verifyCandidate();
     if (
       mask !== score &&
       best > 1120 &&
@@ -293,14 +527,18 @@ function detect(D, w, h) {
         }
         if (p.length === 4)
           for (let j = 0; j < 4; j++) {
-            if (mask === score) consider(p);
-            edgeCandidate(p);
+            if (mask === inverse) expandWindow(p);
+            else {
+              if (mask === score) consider(p);
+              edgeCandidate(p);
+            }
             p.push(p.shift());
           }
       }
     }
   }
-  if (Math.abs(w / h - 88 / 107) < 0.045) {
+  verifyCandidate();
+  if (Math.min(shapeError(w / h), shapeError(h / w)) < 0.065) {
     const whole = [
       [0, 0],
       [W - 1, 0],
@@ -349,7 +587,7 @@ function spline(a, b, values) {
 }
 // Fit the boundaries as smooth curves in paper coordinates. Trace a continuous
 // path instead of independently snapping each pixel to a local contrast peak.
-function geometry(D, w, h, P, refine = true) {
+function geometry(D, w, h, P, refine = true, F = stock()) {
   // A scan may already fill the canvas. Do not follow texture on the outer rim.
   const scanned = P.every(
     ([x, y]) =>
@@ -357,16 +595,16 @@ function geometry(D, w, h, P, refine = true) {
   );
   if (scanned) refine = false;
   let outer = hom(P);
-  const special = kindAt(D, w, h, P) !== "white";
+  const special = kindAt(D, w, h, P, F) !== "white";
   function trace(edge, inside, range, wide = false) {
     const vertical = edge % 2,
       n = 100,
       m = 2 * range + 1,
       dir = inside ? 1 : -1;
-    const size = vertical ? 88 : 107,
-      offset = inside ? [5.7, 5.4, 22.3, 5.6][edge] : 0;
-    const start = inside ? (vertical ? 5.7 / 107 : 5.6 / 88) : 0,
-      span = inside ? (vertical ? 79 / 107 : 77 / 88) : 1;
+    const size = vertical ? F.w : F.h,
+      offset = inside ? [F.y, F.w - F.right, F.h - F.bottom, F.x][edge] : 0;
+    const start = inside ? (vertical ? F.y / F.h : F.x / F.w) : 0,
+      span = inside ? (vertical ? F.ih / F.h : F.iw / F.w) : 1;
     let prev = Array.from({ length: m }, (_, i) => -0.002 * (i - range) ** 2),
       paths = [],
       scores = [];
@@ -505,8 +743,8 @@ function geometry(D, w, h, P, refine = true) {
         let u = x,
           v = y;
         for (let i = 0; i < 4; i++) {
-          u = x + ((x ? -1 : 1) * O[x ? 1 : 3].line(v)) / 88;
-          v = y + ((y ? -1 : 1) * O[y ? 2 : 0].line(u)) / 107;
+          u = x + ((x ? -1 : 1) * O[x ? 1 : 3].line(v)) / F.w;
+          v = y + ((y ? -1 : 1) * O[y ? 2 : 0].line(u)) / F.h;
         }
         let [a, b] = outer(u, v);
         return [
@@ -520,7 +758,9 @@ function geometry(D, w, h, P, refine = true) {
       }
     }
   let O = [0, 1, 2, 3].map((i) => trace(i, false, 76));
-  let I = [0, 1, 2, 3].map((i) => trace(i, true, 72));
+  let I = [0, 1, 2, 3].map((i) =>
+    trace(i, true, F.id === "p600" ? 72 : i === 0 || i === 2 ? 60 : 43),
+  );
   const good = I.every((t) => t.hits > 42);
   const mix = (a, b, t) => a + (b - a) * t;
   let curves = [...O, ...I].map(({ line, hits }, i) =>
@@ -529,35 +769,36 @@ function geometry(D, w, h, P, refine = true) {
       return (scanned && i < 4) || hits < 40 || (i >= 4 && !good) ? 0 : x;
     }),
   );
-  return { P, curves, good, hits: [...O, ...I].map((t) => t.hits) };
+  return { P, film: F.id, curves, good, hits: [...O, ...I].map((t) => t.hits) };
 }
 function warp(D, w, h, geo, s) {
+  const F = stock(geo.film);
   const outer = hom(geo.P),
     [ot, or, ob, ol, it, ir, ib, il] = geo.curves.map((c) => spline(0, 1, c));
-  const W = s * 88,
-    H = s * 107,
+  const W = s * F.w,
+    H = s * F.h,
     out = new Uint8ClampedArray(W * H * 3);
   const mix = (a, b, t) => a + (b - a) * t;
   function map(x, y) {
-    let a = (x - 5.6) / 77,
-      b = (y - 5.7) / 79;
-    let l = 5.6 + il(b),
-      r = 82.6 - ir(b),
-      t = 5.7 + it(a),
-      d = 84.7 - ib(a);
+    let a = (x - F.x) / F.iw,
+      b = (y - F.y) / F.ih;
+    let l = F.x + il(b),
+      r = F.right - ir(b),
+      t = F.y + it(a),
+      d = F.bottom - ib(a);
     let u =
       a < 0
-        ? mix(l, ol(y / 107) + 0.74, 1 - x / 5.6)
+        ? mix(l, ol(y / F.h) + 0.74, 1 - x / F.x)
         : a > 1
-          ? mix(r, 87.26 - or(y / 107), (x - 82.6) / 5.4)
+          ? mix(r, F.w - 0.74 - or(y / F.h), (x - F.right) / (F.w - F.right))
           : mix(l, r, a);
     let v =
       b < 0
-        ? mix(t, ot(x / 88) + 0.65, 1 - y / 5.7)
+        ? mix(t, ot(x / F.w) + 0.65, 1 - y / F.y)
         : b > 1
-          ? mix(d, 106.05 - ob(x / 88), (y - 84.7) / 22.3)
+          ? mix(d, F.h - 0.95 - ob(x / F.w), (y - F.bottom) / (F.h - F.bottom))
           : mix(t, d, b);
-    return outer(u / 88, v / 107);
+    return outer(u / F.w, v / F.h);
   }
   function weights(x) {
     let a = 1 - x;
@@ -681,9 +922,9 @@ function tintResponse(l) {
   return 0.3 + 0.7 * (1 - Math.abs(l / 127.5 - 1));
 }
 
-// Apply creative adjustments only inside the fitted 77 x 79 mm window.
+// Apply creative adjustments only inside the fitted image window.
 // A short inward feather keeps the exact outside pixels, including the inner rim.
-function manualGrade(out, s, p) {
+function manualGrade(out, s, p, F = stock(), wb = null) {
   const {
     brightness = 0,
     contrast = 0,
@@ -696,6 +937,7 @@ function manualGrade(out, s, p) {
   } = p;
   if (
     !(
+      wb ||
       brightness ||
       contrast ||
       temperature ||
@@ -707,11 +949,11 @@ function manualGrade(out, s, p) {
     )
   )
     return;
-  const W = 88 * s,
-    x0 = Math.round(5.6 * s),
-    x1 = Math.round(82.6 * s),
-    y0 = Math.round(5.7 * s),
-    y1 = Math.round(84.7 * s);
+  const W = F.w * s,
+    x0 = Math.round(F.x * s),
+    x1 = Math.round(F.right * s),
+    y0 = Math.round(F.y * s),
+    y1 = Math.round(F.bottom * s);
   let curve = new Float32Array(256),
     colors = [
       // Offset G against R+B without changing luminance or the R-B axis.
@@ -741,18 +983,26 @@ function manualGrade(out, s, p) {
       );
       const strength = tintResponse(l);
       for (let j = 0; j < 3; j++)
-        out[a + j] += blend * (curve[l] + colors[j] * strength);
+        out[a + j] +=
+          blend *
+          (curve[l] +
+            colors[j] * strength +
+            (wb ? out[a + j] * (wb[j] - 1) : 0));
     }
 }
 
-function grade(D, s, opt, cache = {}) {
-  const W = s * 88,
-    H = s * 107,
+function grade(D, s, opt, cache = {}, F = stock()) {
+  const X = F.x * 30,
+    Y = F.y * 30,
+    R = F.right * 30,
+    B = F.bottom * 30;
+  const W = s * F.w,
+    H = s * F.h,
     out = new Uint8ClampedArray(W * H * 4),
     f = 30 / s;
   const p = 6,
-    nx = 440,
-    ny = 535,
+    nx = F.w * 5,
+    ny = F.h * 5,
     N = nx * ny;
   const min = Math.min,
     max = Math.max,
@@ -760,7 +1010,7 @@ function grade(D, s, opt, cache = {}) {
     arr = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   const mix = (a, b, t) => a + (b - a) * t,
     ease = (t) => lim(t) ** 2 * (3 - 2 * lim(t));
-  const dist = (x, y) => min(x - 168, 2478 - x, y - 171, 2541 - y);
+  const dist = (x, y) => min(x - X, R - x, y - Y, B - y);
   const preserve = opt.border !== "white";
   if (!preserve && !cache.fields) {
     const raw = arr(4, () => new Float64Array(N));
@@ -810,8 +1060,8 @@ function grade(D, s, opt, cache = {}) {
     return mix(mix(a[i], a[i + 1], u), mix(a[i + nx], a[i + nx + 1], u), v);
   }
   // Interpolate the illumination over the emulsion, sampling well inside the frame.
-  const mw = 77,
-    mh = 79,
+  const mw = F.iw,
+    mh = F.ih,
     mn = mw + 1;
   let surface = preserve
     ? null
@@ -819,13 +1069,13 @@ function grade(D, s, opt, cache = {}) {
         let u = new Float64Array(mn * (mh + 1));
         for (let j = 0; j <= mh; j++)
           for (let i = 0; i <= mw; i++) {
-            let x = 168 + i * 30,
-              y = 171 + j * 30,
+            let x = X + i * 30,
+              y = Y + j * 30,
               o = j * mn + i;
-            let l = read(a, 111, y),
-              r = read(a, 2530, y),
-              t = read(a, x, 112),
-              b = read(a, x, 2574);
+            let l = read(a, X - Math.min(57, X * 0.42), y),
+              r = read(a, R + Math.min(52, (F.w * 30 - R) * 0.42), y),
+              t = read(a, x, Y - Math.min(59, Y * 0.42)),
+              b = read(a, x, B + 33);
             let v = mix(l, r, i / mw);
             let qt = ease(min(i, mw - i) / 6),
               qb = ease(min(i, mw - i) / 7);
@@ -845,8 +1095,8 @@ function grade(D, s, opt, cache = {}) {
         return u;
       }));
   function white(a, x, y) {
-    x = lim((x - 168) / 30, mw - 0.0001);
-    y = lim((y - 171) / 30, mh - 0.0001);
+    x = lim((x - X) / 30, mw - 0.0001);
+    y = lim((y - Y) / 30, mh - 0.0001);
     let i = (y | 0) * mn + (x | 0),
       u = x % 1,
       v = y % 1;
@@ -856,8 +1106,8 @@ function grade(D, s, opt, cache = {}) {
   // Estimate contrast from the actual print (exclude the surrounding paper).
   let hist = new Uint32Array(256),
     count = 0;
-  for (let y = 7 * s; y < 83 * s; y += 4)
-    for (let x = 7 * s; x < 81 * s; x += 4) {
+  for (let y = Math.round((F.y + 1.3) * s); y < (F.bottom - 1.7) * s; y += 4)
+    for (let x = Math.round((F.x + 1.4) * s); x < (F.right - 1.6) * s; x += 4) {
       let i = (y * W + x) * 3;
       hist[Math.round(0.213 * D[i] + 0.715 * D[i + 1] + 0.072 * D[i + 2])]++;
       count++;
@@ -925,8 +1175,8 @@ function grade(D, s, opt, cache = {}) {
           let strength = max(
             0.15,
             0.92 * (1 - ease((x - 42) / 52)),
-            0.68 * (1 - ease((3210 - y) / 60)),
-            0.74 * (1 - ease((2640 - x) / 40)),
+            0.68 * (1 - ease((F.h * 30 - y) / 60)),
+            0.74 * (1 - ease((F.w * 30 - x) / 40)),
             0.62 * (1 - ease(y / 40)),
           );
           let shade = mix(broad, narrow, strength);
@@ -952,26 +1202,47 @@ function processJob({ data }) {
     if (data.key == null) self.serial = key;
     if (key !== self.lastKey || !self.cache) self.cache = {};
     self.lastKey = key;
-    let confidence = 2000;
+    let confidence = 2000,
+      film = data.film,
+      unsure = false;
     if (!base) {
       self.cache = {};
       if (!geo) {
+        const orient = !P,
+          autoFilm = !film;
         if (!P) {
           let found = detect(D, w, h);
           P = found.P;
           confidence = found.confidence;
         }
-        geo = geometry(D, w, h, P, refine);
-        geo.good = geo.good && confidence > 810;
+        if (!film || orient) {
+          const best = identify(D, w, h, P, film, orient);
+          film = best.film;
+          P = best.P;
+          unsure = best.uncertain;
+        }
+        geo = geometry(D, w, h, P, refine, stock(film));
+        if (autoFilm && orient && refine !== false) {
+          const final = identify(D, w, h, geo.P, null, false);
+          if (final.film !== film && !final.uncertain) {
+            film = final.film;
+            geo = geometry(D, w, h, geo.P, false, stock(film));
+          }
+          unsure = final.uncertain;
+        }
+        geo.good = geo.good && confidence > 810 && !unsure;
       }
       if (mode !== "outline") base = warp(D, w, h, geo, s);
     }
-    let result = { geo, key };
+    const F = stock(geo?.film || film),
+      instax = F.id !== "p600";
+    let result = { geo, key, film: F.id };
     let transfer = [];
     if (base) {
-      const tintAmount = (self.cache.tintAmount ??=
-        opt.tintEstimate ?? estimateTint(base, s));
-      let detected = opt.detected || kindOfPrint(base, s);
+      const tintAmount = instax
+        ? 0
+        : (self.cache.tintAmount ??= opt.tintEstimate ?? estimateTint(base, s));
+      let detected = opt.detected || kindOfPrint(base, s, F);
       let border = opt.border && opt.border !== "auto" ? opt.border : detected;
       result.detected = detected;
       const sig = JSON.stringify([
@@ -983,13 +1254,24 @@ function processJob({ data }) {
         opt.estimate,
       ]);
       if (self.cache.sig !== sig) {
-        self.cache.basic = grade(base, s, { ...opt, border }, self.cache);
+        self.cache.basic = grade(
+          base,
+          s,
+          { ...opt, border, balance: !instax && opt.balance },
+          self.cache,
+          F,
+        );
         self.cache.sig = sig;
       }
       let { out, autoContrast } = self.cache.basic;
       if (s < 30) out = out.slice();
       const hue = (opt.hue || 0) + (opt.tint ? tintAmount : 0);
-      manualGrade(out, s, { ...opt, hue });
+      const wb =
+        instax && opt.sceneWB
+          ? (self.cache.wb ??= opt.wbEstimate || imageBalance(base, s, F))
+          : null;
+      manualGrade(out, s, { ...opt, hue }, F, wb);
+      result.wb = wb;
       Object.assign(result, { out, autoContrast, tintAmount });
       transfer.push(out.buffer);
       if (s < 30) {
@@ -1005,6 +1287,11 @@ function processJob({ data }) {
 function imageWorker() {
   let code =
     [
+      stock,
+      stocks,
+      shapeError,
+      identify,
+      imageBalance,
       hom,
       classify,
       kindAt,
