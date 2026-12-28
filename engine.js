@@ -14,6 +14,66 @@ function hom(P) {
   ];
 }
 // Find convex quadrilaterals from connected neutral paper at several exposures.
+// Independent border samples, taken away from the edges and specular highlights.
+function classify(get) {
+  let values = [],
+    cool = 0,
+    warm = 0,
+    dark = 0,
+    colored = 0;
+  for (let side = 0; side < 4; side++)
+    for (let j = 1; j <= 31; j++)
+      for (let offset of [1.6, 2.8, 3.9]) {
+        const t = j / 32,
+          xy = [
+            [88 * t, offset],
+            [88 - offset, 107 * t],
+            [88 * t, 107 - 4.6 * offset],
+            [offset, 107 * t],
+          ][side];
+        const [r, g, b] = get(...xy),
+          hi = Math.max(r, g, b),
+          lo = Math.min(r, g, b),
+          sat = (hi - lo) / (hi + 1),
+          l = (r + 2 * g + b) / 4;
+        values.push(l);
+        if (l < 103) dark++;
+        if (sat > 0.205 && hi - lo > 27) colored++;
+        if (
+          r > b + 39 &&
+          g > b + 18 &&
+          r >= g - 7 &&
+          r - g < (g - b) * 1.8 + 10 &&
+          sat > 0.24
+        )
+          warm++;
+      }
+  values.sort((a, b) => a - b);
+  const n = values.length;
+  if (warm / n > 0.49) return "gold";
+  if (dark / n > 0.62 && colored / n < 0.37) return "black";
+  if (colored / n > 0.23 || values[n / 2] < 135 || dark / n > 0.25)
+    return "color";
+  return "white";
+}
+function kindAt(D, w, h, P) {
+  const f = hom(P);
+  return classify((x, y) => {
+    let [u, v] = f(x / 88, y / 107);
+    let p =
+      4 *
+      (Math.max(0, Math.min(h - 1, v | 0)) * w +
+        Math.max(0, Math.min(w - 1, u | 0)));
+    return [D[p], D[p + 1], D[p + 2]];
+  });
+}
+function kindOfPrint(base, s) {
+  return classify((x, y) => {
+    const p = (((y * s) | 0) * 88 * s + ((x * s) | 0)) * 3;
+    return [base[p], base[p + 1], base[p + 2]];
+  });
+}
+
 function detect(D, w, h) {
   const scale = Math.max(1, Math.floor(Math.max(w, h) / 600)),
     W = Math.floor(w / scale),
@@ -88,59 +148,177 @@ function detect(D, w, h) {
       poly = P.map(([x, y]) => [x * scale, y * scale]);
     }
   }
+  // Search dark, saturated and low-gradient regions as well as bright paper.
+  // Score each orientation against the expected inner and outer border transitions.
+  function edgeCandidate(P) {
+    const size = (cross(P[0], P[1], P[2]) + cross(P[0], P[2], P[3])) / (2 * N);
+    if (size < 0.12 || size > 1.001) return;
+    const length = P.map(([x, y], i) =>
+      Math.hypot(x - P[(i + 1) % 4][0], y - P[(i + 1) % 4][1]),
+    );
+    const ratio = (length[0] + length[2]) / (length[1] + length[3]);
+    if (
+      Math.min(...length) < Math.min(W, H) * 0.18 ||
+      ratio < 0.4 ||
+      ratio > 1.55
+    )
+      return;
+    const map = hom(P);
+    let total = 0,
+      counts = 0;
+    for (let side = 0; side < 4; side++) {
+      let inner = 0,
+        outer = 0,
+        flat = 0;
+      const dist = (a, b) =>
+        Math.min(
+          110,
+          Math.max(
+            Math.abs(a[0] - b[0]),
+            Math.abs(a[1] - b[1]),
+            Math.abs(a[2] - b[2]),
+          ),
+        );
+      for (let j = 1; j <= 18; j++) {
+        const t = j / 19;
+        function get(d) {
+          const [x, y] = map(
+            ...[
+              [t, d / 107],
+              [1 - d / 88, t],
+              [t, 1 - d / 107],
+              [d / 88, t],
+            ][side],
+          );
+          if (x < 0 || x >= W || y < 0 || y >= H) return null;
+          const q = 4 * ((y | 0) * scale * w + (x | 0) * scale);
+          return [D[q], D[q + 1], D[q + 2]];
+        }
+        const mid = get(2.6),
+          inside = get(side === 2 ? 26 : 9),
+          out = get(-2.5),
+          second = get(side === 2 ? 16 : 4.1);
+        if (!mid || !inside || !second) continue;
+        const contrast = dist(second, inside);
+        inner += contrast;
+        outer += out ? dist(out, mid) : 35;
+        flat += dist(mid, second);
+        counts += contrast > 24;
+      }
+      total += (inner * 1.35 + outer - 0.98 * flat) / 18;
+    }
+    total +=
+      size * 100 + counts * 2.1 - 275 * Math.abs(Math.log((ratio * 107) / 88));
+    if (total > altScore) {
+      altScore = total;
+      alt = P.map(([x, y]) => [x * scale, y * scale]);
+    }
+  }
+  let alt = null,
+    altScore = -1e6;
+  const dark = new Float32Array(N),
+    chroma = new Float32Array(N),
+    smooth = new Float32Array(N);
+  for (let k = 0; k < N; k++) {
+    dark[k] = 255 - gray[k];
+    chroma[k] = (gray[k] - score[k]) / 1.65;
+    smooth[k] =
+      255 -
+      Math.max(
+        ...[k - 1, k + 1, k - W, k + W].map(
+          (t) => Math.abs(gray[k] - gray[t]) + Math.abs(chroma[k] - chroma[t]),
+        ),
+      );
+  }
+
   let seen = new Uint8Array(N),
     q = new Int32Array(N);
-  for (let threshold of [126, 150, 175, 105, 192, 80, 210, 62, 49]) {
-    seen.fill(0);
-    for (let i = 0; i < N; i++) {
-      if (seen[i] || score[i] < threshold) continue;
-      let l = 0,
-        r = 1;
-      q[0] = i;
-      seen[i] = 1;
-      let points = [];
-      while (l < r) {
-        let k = q[l++],
-          x = k % W,
-          y = (k / W) | 0,
-          edge = false;
-        for (let t of [k - 1, k + 1, k - W, k + W]) {
-          if (
-            t < 0 ||
-            t >= N ||
-            Math.abs((t % W) - x) > 1 ||
-            score[t] < threshold
-          ) {
-            edge = true;
-            continue;
+  for (const [mask, thresholds] of [
+    [score, [126, 150, 175, 105, 192, 80, 210, 62, 49]],
+    [dark, [204, 170, 143]],
+    [chroma, [47, 80, 115]],
+    [smooth, [225, 240]],
+  ]) {
+    if (
+      mask !== score &&
+      best > 1120 &&
+      poly &&
+      kindAt(D, w, h, poly) === "white"
+    )
+      break;
+    for (let threshold of thresholds) {
+      seen.fill(0);
+      for (let i = 0; i < N; i++) {
+        if (seen[i] || mask[i] < threshold) continue;
+        let l = 0,
+          r = 1;
+        q[0] = i;
+        seen[i] = 1;
+        let points = [];
+        while (l < r) {
+          let k = q[l++],
+            x = k % W,
+            y = (k / W) | 0,
+            edge = false;
+          for (let t of [k - 1, k + 1, k - W, k + W]) {
+            if (
+              t < 0 ||
+              t >= N ||
+              Math.abs((t % W) - x) > 1 ||
+              mask[t] < threshold
+            ) {
+              edge = true;
+              continue;
+            }
+            if (!seen[t]) {
+              seen[t] = 1;
+              q[r++] = t;
+            }
           }
-          if (!seen[t]) {
-            seen[t] = 1;
-            q[r++] = t;
-          }
+          if (edge) points.push([x, y]);
         }
-        if (edge) points.push([x, y]);
+        if (r < 0.014 * N) continue;
+        let p = hull(points);
+        while (p.length > 4) {
+          let i = 0,
+            low = Infinity;
+          for (let j = 0; j < p.length; j++) {
+            let a = cross(p.at(j - 1), p[j], p[(j + 1) % p.length]);
+            if (a < low) {
+              i = j;
+              low = a;
+            }
+          }
+          p.splice(i, 1);
+        }
+        if (p.length === 4)
+          for (let j = 0; j < 4; j++) {
+            if (mask === score) consider(p);
+            edgeCandidate(p);
+            p.push(p.shift());
+          }
       }
-      if (r < 0.014 * N) continue;
-      let p = hull(points);
-      while (p.length > 4) {
-        let i = 0,
-          low = Infinity;
-        for (let j = 0; j < p.length; j++) {
-          let a = cross(p.at(j - 1), p[j], p[(j + 1) % p.length]);
-          if (a < low) {
-            i = j;
-            low = a;
-          }
-        }
-        p.splice(i, 1);
-      }
-      if (p.length === 4)
-        for (let j = 0; j < 4; j++) {
-          consider(p);
-          p.push(p.shift());
-        }
     }
+  }
+  if (Math.abs(w / h - 88 / 107) < 0.045) {
+    const whole = [
+      [0, 0],
+      [W - 1, 0],
+      [W - 1, H - 1],
+      [0, H - 1],
+    ];
+    for (let k = 0; k < 4; k++) {
+      edgeCandidate(whole);
+      whole.push(whole.shift());
+    }
+  }
+  if (
+    alt &&
+    (best < 890 || !poly || kindAt(D, w, h, poly) !== "white") &&
+    altScore > 460
+  ) {
+    poly = alt;
+    best = altScore > 595 ? 1100 : 705;
   }
   let fallback = [
     [0.1, 0.1],
@@ -172,7 +350,14 @@ function spline(a, b, values) {
 // Fit the boundaries as smooth curves in paper coordinates. Trace a continuous
 // path instead of independently snapping each pixel to a local contrast peak.
 function geometry(D, w, h, P, refine = true) {
+  // A scan may already fill the canvas. Do not follow texture on the outer rim.
+  const scanned = P.every(
+    ([x, y]) =>
+      Math.min(x, w - x) < w * 0.012 && Math.min(y, h - y) < h * 0.012,
+  );
+  if (scanned) refine = false;
   let outer = hom(P);
+  const special = kindAt(D, w, h, P) !== "white";
   function trace(edge, inside, range, wide = false) {
     const vertical = edge % 2,
       n = 100,
@@ -205,10 +390,18 @@ function geometry(D, w, h, P, refine = true) {
         u = offset / size,
         [x, y] = axis(t, u),
         [a, b] = axis(t + 0.0012, u);
+      let rgb = special ? new Float32Array(3 * (m + 20)) : null;
       let s = new Float32Array(m + 20),
         grad = new Float32Array(m);
       for (let i = 0; i < s.length; i++) {
         let [X, Y] = axis(t, u + ((i - 10 - range) * step) / size);
+        if (special) {
+          let k =
+            4 *
+            (Math.min(h - 1, Math.max(0, Y | 0)) * w +
+              Math.min(w - 1, Math.max(0, X | 0)));
+          for (let c = 0; c < 3; c++) rgb[3 * i + c] = D[k + c];
+        }
         s[i] =
           0.4 * value(X, Y) +
           0.3 * (value(X + a - x, Y + b - y) + value(X - a + x, Y - b + y));
@@ -229,13 +422,35 @@ function geometry(D, w, h, P, refine = true) {
           (0.58 * (s[i + 9] - s[i + 11]) +
             0.3 * (s[i + 8] - s[i + 12]) +
             0.12 * (s[i + 6] - s[i + 14]));
+        if (special) {
+          g = Math.abs(g);
+          for (let c = 0; c < 3; c++) {
+            const p = (i + 10) * 3 + c;
+            g = Math.max(
+              g,
+              Math.abs(
+                0.62 * (rgb[p - 3] - rgb[p + 3]) +
+                  0.27 * (rgb[p - 6] - rgb[p + 6]) +
+                  0.11 * (rgb[p - 12] - rgb[p + 12]),
+              ),
+            );
+          }
+        }
         grad[i] = g;
         let white = s[i + 10 - dir * 6];
-        let weight = wide ? 0.000009 : range > 100 ? 0.000072 : 0.00019;
+        let weight = special
+          ? inside
+            ? 0.00051
+            : 0.00086
+          : wide
+            ? 0.000009
+            : range > 100
+              ? 0.000072
+              : 0.00019;
         next[i] =
           peak +
           Math.log1p(Math.max(0, g) / 5) +
-          Math.min(0, (white - (wide ? 103 : 145)) / 32) -
+          (special ? 0 : Math.min(0, (white - (wide ? 103 : 145)) / 32)) -
           weight * (i - range) ** 2;
       }
       prev = next;
@@ -311,7 +526,7 @@ function geometry(D, w, h, P, refine = true) {
   let curves = [...O, ...I].map(({ line, hits }, i) =>
     Array.from({ length: 129 }, (_, j) => {
       let x = line(j / 128);
-      return hits < 40 || (i >= 4 && !good) ? 0 : x;
+      return (scanned && i < 4) || hits < 40 || (i >= 4 && !good) ? 0 : x;
     }),
   );
   return { P, curves, good, hits: [...O, ...I].map((t) => t.hits) };
@@ -380,6 +595,69 @@ function warp(D, w, h, geo, s) {
     }
   return out;
 }
+// Apply creative adjustments only inside the fitted 77 x 79 mm window.
+// A short inward feather keeps the exact outside pixels, including the inner rim.
+function manualGrade(out, s, p) {
+  const {
+    brightness = 0,
+    contrast = 0,
+    temperature = 0,
+    hue = 0,
+    shadows = 0,
+    darks = 0,
+    blacks = 0,
+    whites = 0,
+  } = p;
+  if (
+    !(
+      brightness ||
+      contrast ||
+      temperature ||
+      hue ||
+      shadows ||
+      darks ||
+      blacks ||
+      whites
+    )
+  )
+    return;
+  const W = 88 * s,
+    x0 = Math.round(5.6 * s),
+    x1 = Math.round(82.6 * s),
+    y0 = Math.round(5.7 * s),
+    y1 = Math.round(84.7 * s);
+  let curve = new Float32Array(256),
+    colors = [
+      0.47 * temperature + 0.21 * hue,
+      -0.05 * temperature - 0.31 * hue,
+      -0.48 * temperature + 0.24 * hue,
+    ];
+  for (let i = 0; i < 256; i++) {
+    const v = i / 255;
+    let u = 0.5 + (v - 0.5) * Math.pow(2, contrast / 125);
+    u +=
+      brightness * 0.0027 +
+      shadows * 0.0022 * Math.exp(-(((v - 0.28) / 0.215) ** 2)) +
+      darks * 0.0018 * Math.exp(-(((v - 0.105) / 0.12) ** 2));
+    u += 0.0019 * (blacks * (1 - v) ** 4 + whites * v ** 4);
+    curve[i] = 255 * u - i;
+  }
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const a = 4 * (y * W + x),
+        l = Math.round(
+          out[a] * 0.213 + out[a + 1] * 0.715 + out[a + 2] * 0.072,
+        );
+      const blend = Math.min(
+        1,
+        Math.min(x - x0, x1 - x - 1, y - y0, y1 - y - 1) / (s * 0.12),
+      );
+      const strength = 0.3 + 0.7 * (1 - Math.abs(l / 127.5 - 1));
+      for (let j = 0; j < 3; j++)
+        out[a + j] += blend * (curve[l] + colors[j] * strength);
+    }
+}
+
 function grade(D, s, opt, cache = {}) {
   const W = s * 88,
     H = s * 107,
@@ -396,7 +674,8 @@ function grade(D, s, opt, cache = {}) {
   const mix = (a, b, t) => a + (b - a) * t,
     ease = (t) => lim(t) ** 2 * (3 - 2 * lim(t));
   const dist = (x, y) => min(x - 168, 2478 - x, y - 171, 2541 - y);
-  if (!cache.fields) {
+  const preserve = opt.border !== "white";
+  if (!preserve && !cache.fields) {
     const raw = arr(4, () => new Float64Array(N));
 
     for (let j = 0; j < H; j++)
@@ -434,7 +713,7 @@ function grade(D, s, opt, cache = {}) {
     }
     cache.fields = [field(1.05), field(3.3), field(6.5)];
   }
-  let [f1, f2, f3] = cache.fields;
+  let [f1, f2, f3] = cache.fields || [];
   function read(a, x, y) {
     x = lim(x / p - 0.5, nx - 1.0001);
     y = lim(y / p - 0.5, ny - 1.0001);
@@ -447,35 +726,37 @@ function grade(D, s, opt, cache = {}) {
   const mw = 77,
     mh = 79,
     mn = mw + 1;
-  let surface = (cache.surface ??= f3.map((a, c) => {
-    let u = new Float64Array(mn * (mh + 1));
-    for (let j = 0; j <= mh; j++)
-      for (let i = 0; i <= mw; i++) {
-        let x = 168 + i * 30,
-          y = 171 + j * 30,
-          o = j * mn + i;
-        let l = read(a, 111, y),
-          r = read(a, 2530, y),
-          t = read(a, x, 112),
-          b = read(a, x, 2574);
-        let v = mix(l, r, i / mw);
-        let qt = ease(min(i, mw - i) / 6),
-          qb = ease(min(i, mw - i) / 7);
-        u[o] =
-          v +
-          Math.exp(-j / 13) * (t - v) * qt +
-          Math.exp((j - mh) / 10) * (b - v) * qb;
-      }
-    let ref = u.slice();
-    for (let k = 0; k < 180; k++)
-      for (let j = 1; j < mh; j++)
-        for (let i = 1; i < mw; i++) {
-          let o = j * mn + i;
-          let sum = u[o - 1] + u[o + 1] + u[o - mn] + u[o + mn];
-          u[o] += 1.83 * ((sum + 0.018 * ref[o]) / 4.018 - u[o]);
-        }
-    return u;
-  }));
+  let surface = preserve
+    ? null
+    : (cache.surface ??= f3.map((a, c) => {
+        let u = new Float64Array(mn * (mh + 1));
+        for (let j = 0; j <= mh; j++)
+          for (let i = 0; i <= mw; i++) {
+            let x = 168 + i * 30,
+              y = 171 + j * 30,
+              o = j * mn + i;
+            let l = read(a, 111, y),
+              r = read(a, 2530, y),
+              t = read(a, x, 112),
+              b = read(a, x, 2574);
+            let v = mix(l, r, i / mw);
+            let qt = ease(min(i, mw - i) / 6),
+              qb = ease(min(i, mw - i) / 7);
+            u[o] =
+              v +
+              Math.exp(-j / 13) * (t - v) * qt +
+              Math.exp((j - mh) / 10) * (b - v) * qb;
+          }
+        let ref = u.slice();
+        for (let k = 0; k < 180; k++)
+          for (let j = 1; j < mh; j++)
+            for (let i = 1; i < mw; i++) {
+              let o = j * mn + i;
+              let sum = u[o - 1] + u[o + 1] + u[o - mn] + u[o + mn];
+              u[o] += 1.83 * ((sum + 0.018 * ref[o]) / 4.018 - u[o]);
+            }
+        return u;
+      }));
   function white(a, x, y) {
     x = lim((x - 168) / 30, mw - 0.0001);
     y = lim((y - 171) / 30, mh - 0.0001);
@@ -502,7 +783,22 @@ function grade(D, s, opt, cache = {}) {
   const autoContrast = Math.round(
     max(0, min(15, (222 - (quantile(0.98) - quantile(0.02))) * 0.18)),
   );
-  const contrast = opt.auto ? (opt.estimate ?? autoContrast) : opt.contrast;
+  const contrast = opt.auto ? (opt.estimate ?? autoContrast) : 0;
+  if (preserve) {
+    for (let y = 0, q = 0, k = 0; y < H; y++)
+      for (let x = 0; x < W; x++, q += 3, k += 4) {
+        let l = D[q] * 0.213 + D[q + 1] * 0.715 + D[q + 2] * 0.072;
+        let v = lim(l / 244);
+        let d = dist((x + 0.5) * f, (y + 0.5) * f);
+        let delta =
+          (contrast / 100) * (l - 163) * 4 * v * (1 - v) * ease(d / 4);
+        out[k] = D[q] + delta;
+        out[k + 1] = D[q + 1] + delta;
+        out[k + 2] = D[q + 2] + delta;
+        out[k + 3] = 255;
+      }
+    return { out, autoContrast };
+  }
   // Two independent chromatic axes. Together they give neutral paper without
   // estimating a gray world from the subject or applying the same gain twice.
   const gains = surface.map(() => new Float32Array(mn * (mh + 1)));
@@ -570,7 +866,7 @@ function processJob({ data }) {
   try {
     let { D, w, h, P, refine, s, opt, mode, geo, base } = data;
     // Keep cached lighting data tied to the exact preview that produced it.
-    let key = data.key ?? ((self.serial || 0) + 1);
+    let key = data.key ?? (self.serial || 0) + 1;
     if (data.key == null) self.serial = key;
     if (key !== self.lastKey || !self.cache) self.cache = {};
     self.lastKey = key;
@@ -591,7 +887,25 @@ function processJob({ data }) {
     let result = { geo, key };
     let transfer = [];
     if (base) {
-      let { out, autoContrast } = grade(base, s, opt, self.cache);
+      let detected = opt.detected || kindOfPrint(base, s);
+      let border = opt.border && opt.border !== "auto" ? opt.border : detected;
+      result.detected = detected;
+      const sig = JSON.stringify([
+        border,
+        opt.frame,
+        opt.balance,
+        opt.tint,
+        opt.light,
+        opt.auto,
+        opt.estimate,
+      ]);
+      if (self.cache.sig !== sig) {
+        self.cache.basic = grade(base, s, { ...opt, border }, self.cache);
+        self.cache.sig = sig;
+      }
+      let { out, autoContrast } = self.cache.basic;
+      if (s < 30) out = out.slice();
+      manualGrade(out, s, opt);
       Object.assign(result, { out, autoContrast });
       transfer.push(out.buffer);
       if (s < 30) {
@@ -606,7 +920,19 @@ function processJob({ data }) {
 }
 function imageWorker() {
   let code =
-    [hom, detect, spline, geometry, warp, grade, processJob]
+    [
+      hom,
+      classify,
+      kindAt,
+      kindOfPrint,
+      detect,
+      spline,
+      geometry,
+      warp,
+      manualGrade,
+      grade,
+      processJob,
+    ]
       .map((f) => f.toString())
       .join("\n") + "\nself.onmessage=processJob";
   let url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));

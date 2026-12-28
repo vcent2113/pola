@@ -1,13 +1,32 @@
 "use strict";
 const $ = (s) => document.getElementById(s),
   show = (id, on) => $(id).toggleAttribute("hidden", !on);
-const defaults = {
+const basicDefaults = {
   balance: true,
   tint: true,
   auto: true,
-  contrast: 0,
   frame: 100,
   light: 59,
+};
+const sliders = {
+  brightness: "亮度",
+  contrast: "对比度",
+  temperature: "色温",
+  hue: "色调",
+  shadows: "阴影",
+  darks: "暗部",
+  blacks: "黑场",
+  whites: "白场",
+};
+const manualDefaults = Object.fromEntries(
+  Object.keys(sliders).map((id) => [id, 0]),
+);
+const defaults = { ...basicDefaults, ...manualDefaults };
+const borderNames = {
+  white: "白框",
+  black: "黑框",
+  gold: "金框",
+  color: "彩框",
 };
 let list = [],
   current = null,
@@ -43,12 +62,13 @@ for (let [id, label, desc] of [
       '" checked></label>',
   );
 }
-for (let [id, label] of [
-  ["contrast", "手动对比度"],
-  ["frame", "白框均匀度"],
-  ["light", "阴影补偿"],
-]) {
-  $("sliders").insertAdjacentHTML(
+for (const [id, label] of Object.entries({
+  frame: "白框均匀度",
+  light: "阴影补偿",
+  ...sliders,
+})) {
+  const manual = id in sliders;
+  $(manual ? "edits" : "sliders").insertAdjacentHTML(
     "beforeend",
     '<label id="l' +
       id +
@@ -59,32 +79,77 @@ for (let [id, label] of [
       '"></output></span><input type="range" id="' +
       id +
       '" min="' +
-      (id === "contrast" ? -30 : 0) +
-      '" max="' +
-      (id === "contrast" ? 30 : 100) +
+      (manual ? -100 : 0) +
+      '" max="100" value="' +
+      defaults[id] +
       '"></label>',
+  );
+  $(id).ondblclick = () => {
+    if (!active && !$(id).disabled) {
+      current.opt[id] = defaults[id];
+      adjust();
+    }
+  };
+}
+for (let b of document.querySelectorAll(".head")) {
+  b.onclick = () => {
+    const key = b.getAttribute("aria-controls"),
+      open = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(open));
+    show(key, open);
+    if (key === "manual") show("zero", open);
+    if (key === "basic") show("reset", open);
+  };
+}
+function fillRange(el, v) {
+  el.value = v;
+  el.style.setProperty(
+    "--fill",
+    (100 * (v - el.min)) / (el.max - el.min) + "%",
   );
 }
 function controls() {
-  let opt = current?.opt || defaults;
-  for (let [id, v] of Object.entries(opt)) {
-    let el = $(id);
-    if (el.type === "checkbox") el.checked = v;
+  const opt = current?.opt || defaults;
+  const detected = current?.detected || "white",
+    override = current?.border || "auto";
+  const kind = override === "auto" ? detected : override,
+    protect = kind !== "white";
+  $("detected").textContent = "自动 · " + borderNames[detected];
+  $("border").value = override;
+  $("film").dataset.border = kind;
+  show("guard", protect);
+  for (let [id, val] of Object.entries(opt)) {
+    let el = $(id),
+      disabled = protect && ["balance", "tint", "frame", "light"].includes(id);
+    el.disabled = active || disabled;
+    if (el.type === "checkbox") el.checked = !disabled && val;
     else {
-      el.value = v;
-      el.style.setProperty(
-        "--fill",
-        (100 * (v - el.min)) / (el.max - el.min) + "%",
-      );
-      $("v" + id).textContent =
-        (id === "contrast" && v > 0 ? "+" : "") +
-        v +
-        (id === "contrast" ? "" : "%");
+      let v = disabled ? 0 : val;
+      fillRange(el, v);
+      $("v" + id).textContent = disabled
+        ? "已停用"
+        : id in sliders
+          ? (v > 0 ? "+" : "") + v
+          : v + "%";
     }
   }
-  show("lcontrast", !opt.auto);
   $("est").textContent =
     opt.auto && current?.estimate != null ? "+" + current.estimate : "";
+}
+$("border").onchange = () => {
+  current.border = $("border").value;
+  adjust();
+};
+$("zero").onclick = () => {
+  Object.assign(current.opt, manualDefaults);
+  adjust();
+};
+function settings(item) {
+  return {
+    ...item.opt,
+    border: item.border || "auto",
+    detected: item.detected,
+  };
 }
 function notify(msg, ms = 3200) {
   clearTimeout(toastTimer);
@@ -99,9 +164,12 @@ function wait(t) {
 function lock(v) {
   active = v;
   document
-    .querySelectorAll("main button, main input,#add,#demo")
+    .querySelectorAll("main button, main input,main select,#add,#demo")
     .forEach((b) => (b.disabled = v));
-  if (!v) wait("");
+  if (!v) {
+    wait("");
+    controls();
+  }
 }
 function make(w, h) {
   let c = document.createElement("canvas");
@@ -122,32 +190,7 @@ const sample = new Image();
 sample.src = sampleURI;
 async function demoInput() {
   await sample.decode();
-  const c = make(1800, 2200),
-    g = c.getContext("2d");
-  let bg = g.createLinearGradient(0, 0, 1800, 2200);
-  bg.addColorStop(0, "#847562");
-  bg.addColorStop(1, "#483c32");
-  g.fillStyle = bg;
-  g.fillRect(0, 0, 1800, 2200);
-  g.translate(900, 1100);
-  g.rotate(-0.108);
-  g.transform(1, 0, 0.036, 1, 0, 0);
-  g.scale(16, 16);
-  g.translate(-44, -53.5);
-  g.fillStyle = "#f5f1e2";
-  g.shadowColor = "#17100488";
-  g.shadowBlur = 45;
-  g.shadowOffsetY = 29;
-  g.fillRect(0, 0, 88, 107);
-  g.shadowColor = "transparent";
-  g.drawImage(sample, 5.6, 5.7, 77, 79);
-  let shade = g.createLinearGradient(0, 107, 40, 22);
-  shade.addColorStop(0, "#1a30296c");
-  shade.addColorStop(0.62, "#31463d1e");
-  shade.addColorStop(1, "#2e402600");
-  g.fillStyle = shade;
-  g.fillRect(0, 0, 88, 107);
-  return c;
+  return sample;
 }
 let decoder;
 function loadDecoder() {
@@ -160,21 +203,46 @@ function loadDecoder() {
     document.head.append(s);
   }));
 }
+async function inspectFile(file) {
+  const bytes = new Uint8Array(await file.slice(0, 96).arrayBuffer());
+  const sig = String.fromCharCode(...bytes);
+  if (sig.startsWith("\xff\xd8")) return "image/jpeg";
+  if (sig.startsWith("\x89PNG")) return "image/png";
+  if (sig.startsWith("GIF8")) return "image/gif";
+  if (sig.startsWith("BM")) return "image/bmp";
+  if (sig.startsWith("RIFF") && sig.includes("WEBP")) return "image/webp";
+  if (sig.slice(4, 8) === "ftyp") {
+    if (/avif|avis/.test(sig)) return "image/avif";
+    if (/hei[cfxsvm]|hev[cx]|mi[f1]1|msf1/.test(sig)) return "image/heic";
+  }
+  if (/^(II\x2a\x00|MM\x00\x2a)/.test(sig)) return "image/tiff";
+  if (sig.startsWith("\xff\x0a") || sig.slice(4, 8) === "JXL ")
+    return "image/jxl";
+  if (/\.(heic|heif|hif)$/i.test(file.name)) return "image/heic";
+  if (
+    !/^image\/(jpeg|png|avif|webp|bmp|heic|heif|gif|tiff|jxl)/i.test(file.type)
+  )
+    throw Error("不支持此图片格式");
+  return file.type;
+}
 async function decode(item, limit) {
   let im;
   if (item.demo) im = await demoInput();
   else {
+    const type = (item.type ??= await inspectFile(item.file));
+    const blob =
+      item.file.type === type
+        ? item.file
+        : item.file.slice(0, item.file.size, type);
     try {
-      im = await createImageBitmap(item.file, {
-        imageOrientation: "from-image",
-      });
+      im = await createImageBitmap(blob, { imageOrientation: "from-image" });
     } catch {
-      if (/hei[cf]$/i.test(item.file.name) || /hei[cf]/i.test(item.file.type)) {
+      if (/hei[cf]/i.test(type)) {
         await loadDecoder();
-        im = await HeicTo({ blob: item.file, type: "bitmap" });
+        im = await HeicTo({ blob, type: "bitmap" });
       } else {
         im = new Image();
-        let url = URL.createObjectURL(item.file);
+        let url = URL.createObjectURL(blob);
         im.src = url;
         try {
           await im.decode();
@@ -292,10 +360,11 @@ let source = null,
   version = 0;
 function layout() {
   if (!canvas.width) return;
+  let compact = document.body.classList.contains("compact");
   let f =
     Math.min(
-      (view.clientWidth - 44) / canvas.width,
-      (view.clientHeight - 146) / canvas.height,
+      (view.clientWidth - (compact ? 108 : 44)) / canvas.width,
+      (view.clientHeight - (compact ? 20 : 146)) / canvas.height,
     ) * zoom;
   let w = canvas.width * f,
     h = canvas.height * f;
@@ -306,11 +375,105 @@ function layout() {
   shift[1] = lim(shift[1], Math.max(0, (h - view.clientHeight) / 2 + 60));
   paper.style.transform = "translate(" + shift[0] + "px," + shift[1] + "px)";
   $("fit").textContent = Math.round(zoom * 100) + "%";
+  view.classList.toggle("moving", zoom > 1 || mode === "edit");
   view.style.cursor = zoom > 1 ? "grab" : "default";
 }
+// Share canvas: sample only the emulsion. Three separable box passes run at
+// reduced resolution for consistent blur on browsers without CanvasFilter.
+let soft = true;
+function dimensions(full) {
+  if (!$("share").checked) return full ? [2640, 3210] : [880, 1070];
+  const [x, y] = $("ratio").value.split(":").map(Number);
+  const unit = Math.floor((full ? 3240 : 1080) / Math.max(x, y));
+  return [unit * x, unit * y];
+}
+function soften(c, r) {
+  const g = c.getContext("2d"),
+    w = c.width,
+    h = c.height,
+    img = g.getImageData(0, 0, w, h);
+  let a = img.data,
+    b = new Uint8ClampedArray(a.length);
+  function pass(n, m, stride, line) {
+    for (let j = 0; j < m; j++)
+      for (let k = 0; k < 3; k++) {
+        let o = j * line + k,
+          sum = 0;
+        for (let i = -r; i <= r; i++)
+          sum += a[o + Math.max(0, Math.min(n - 1, i)) * stride];
+        for (let i = 0; i < n; i++) {
+          b[o + i * stride] = sum / (2 * r + 1);
+          sum +=
+            a[o + Math.min(n - 1, i + r + 1) * stride] -
+            a[o + Math.max(0, i - r) * stride];
+        }
+      }
+    [a, b] = [b, a];
+  }
+  for (let i = 0; i < 3; i++) {
+    pass(w, h, 4, w * 4);
+    pass(h, w, w * 4, 4);
+  }
+  g.putImageData(img, 0, 0);
+}
+function compose(c, full = false) {
+  if (!$("share").checked) return c;
+  const [W, H] = dimensions(full),
+    result = make(W, H),
+    g = result.getContext("2d");
+  const s = c.width / 88,
+    tw = 76.2 * s,
+    th = 78.2 * s,
+    fit = Math.max(W / tw, H / th),
+    sw = W / fit,
+    sh = H / fit;
+  const crop = [44.1 * s - sw / 2, 45.2 * s - sh / 2, sw, sh];
+  g.imageSmoothingQuality = "high";
+  if (soft) {
+    const scale = 510 / Math.max(W, H),
+      small = make(Math.round(W * scale), Math.round(H * scale));
+    const a = small.getContext("2d");
+    a.imageSmoothingQuality = "high";
+    a.drawImage(c, ...crop, 0, 0, small.width, small.height);
+    soften(small, Math.max(1, Math.round(+$("radius").value * 0.19)));
+    g.drawImage(small, 0, 0, W, H);
+    small.width = 1;
+  } else g.drawImage(c, ...crop, 0, 0, W, H);
+  const k =
+    (Math.min(W / c.width, H / c.height) * Number($("scale").value)) / 100;
+  const w = Math.round(c.width * k),
+    h = Math.round(c.height * k);
+  g.drawImage(c, Math.round((W - w) / 2), Math.round((H - h) / 2), w, h);
+  return result;
+}
+function shareControls() {
+  const enabled = $("share").checked;
+  show("shareconfig", enabled);
+  show("lblur", soft);
+  $("clear").setAttribute("aria-pressed", String(!soft));
+  $("blur").setAttribute("aria-pressed", String(soft));
+  for (let id of ["scale", "radius"]) {
+    fillRange($(id), +$(id).value);
+    $(id === "scale" ? "vscale" : "vblur").textContent = $(id).value + "%";
+  }
+  $("dims").textContent = dimensions(true).join(" × ") + " px";
+  if (preview) setMode("after");
+}
+for (let id of ["share", "ratio", "scale", "radius"])
+  $(id).oninput = shareControls;
+$("clear").onclick = () => {
+  soft = false;
+  shareControls();
+};
+$("blur").onclick = () => {
+  soft = true;
+  shareControls();
+};
+
 function draw() {
   let c = mode === "after" ? preview : source;
   if (!c) return;
+  if (mode === "after") c = compose(c);
   canvas.width = c.width;
   canvas.height = c.height;
   ctx.drawImage(c, 0, 0);
@@ -319,7 +482,7 @@ function draw() {
   show("guides", mode === "edit");
   for (let id of ["before", "after"]) $(id).classList.toggle("on", id === mode);
   document
-    .querySelectorAll(".stagebar,.save,.adjust,#roll")
+    .querySelectorAll(".stagebar,aside,#roll")
     .forEach((el) => (el.inert = mode === "edit"));
   document.querySelector(".stagebar").style.visibility =
     mode === "edit" ? "hidden" : "visible";
@@ -335,6 +498,7 @@ function setMode(m) {
 }
 function savePreview(item, res) {
   item.estimate = res.autoContrast;
+  item.detected = res.detected;
   let c = fromResult(res, 10);
   item.thumb = thumb(c);
   if (item === current) {
@@ -350,7 +514,7 @@ async function processOne(item) {
     r = await job({
       ...pixels(c),
       s: 10,
-      opt: item.opt,
+      opt: { ...settings(item), detected: undefined },
       P: item.P && scaled(item.P, c),
       refine: !item.P,
     });
@@ -395,9 +559,17 @@ function fail(item, e) {
 }
 function entry(file) {
   return {
-    name: file?.name || "海岸列车 · 示例",
+    name: file?.name || "雨夜街景 · 示例",
     file,
     demo: !file,
+    P: file
+      ? null
+      : [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
     opt: { ...defaults },
   };
 }
@@ -411,9 +583,9 @@ async function add(files) {
     return;
   }
   let batch = Array.from(files)
-    .filter((f) => /\.(heic|heif|png|jpe?g|webp)$/i.test(f.name))
+    .filter((f) => f.size > 0)
     .map(entry);
-  if (!batch.length) return notify("请选择 HEIC、JPEG、WebP 或 PNG 照片");
+  if (!batch.length) return notify("请选择有效的照片文件");
   if ($("same").checked) batch.forEach((i) => (i.opt = { ...current.opt }));
   list = list.filter((i) => !i.demo);
   list.push(...batch);
@@ -528,7 +700,7 @@ $("apply").onclick = async () => {
     let r = await job({
       ...pixels(source),
       s: 10,
-      opt: current.opt,
+      opt: { ...settings(current), detected: undefined },
       P: scaled(handlePoints, source),
       refine: false,
     });
@@ -584,7 +756,7 @@ function adjust() {
   timer = setTimeout(async () => {
     if (seq !== version || item !== current || active) return;
     try {
-      let r = await job({ base, key: item.key, s: 10, opt: item.opt });
+      let r = await job({ base, key: item.key, s: 10, opt: settings(item) });
       if (item === current && seq === version && !active && mode !== "edit") {
         savePreview(item, r);
         roll();
@@ -601,7 +773,7 @@ for (let id of Object.keys(defaults))
     adjust();
   };
 $("reset").onclick = () => {
-  current.opt = { ...defaults };
+  Object.assign(current.opt, basicDefaults);
   adjust();
 };
 $("same").onchange = () => {
@@ -714,12 +886,12 @@ async function exportFiles(many) {
       let res = await job({
         ...pixels(src),
         s: 30,
-        opt: { ...item.opt, estimate: item.estimate },
+        opt: { ...settings(item), estimate: item.estimate },
         P: scaled(item.P, src),
         refine: false,
       });
       src.width = 1;
-      let c = fromResult(res, 30),
+      let c = compose(fromResult(res, 30), true),
         blob = await toBlob(c, format === "png" ? "image/png" : "image/jpeg");
       c.width = 1;
       let stem =
@@ -746,4 +918,34 @@ async function exportFiles(many) {
 $("download").onclick = () => exportFiles(false);
 $("all").onclick = () => exportFiles(true);
 controls();
+shareControls();
 startDemo();
+// Keep a compact preview in view while changing settings on narrow screens.
+const narrow = matchMedia("(max-width:760px) and (min-height:620px)");
+function compactPreview() {
+  let main = document.querySelector("main"),
+    stage = $("stage"),
+    body = document.body;
+  const small = body.classList.contains("compact");
+  const want =
+    narrow.matches &&
+    mode !== "edit" &&
+    main.getBoundingClientRect().top < (small ? -70 : -160);
+  if (small === want) return;
+  if (want) {
+    const old = stage.offsetHeight;
+    body.classList.add("compact");
+    main.style.setProperty(
+      "--reserve",
+      Math.max(0, old - stage.offsetHeight) + "px",
+    );
+    zoom = 1;
+    shift = [0, 0];
+  } else {
+    body.classList.remove("compact");
+    main.style.removeProperty("--reserve");
+  }
+  layout();
+}
+window.addEventListener("scroll", compactPreview, { passive: true });
+window.addEventListener("resize", compactPreview);
