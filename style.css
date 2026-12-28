@@ -1316,7 +1316,10 @@ input[type="range"] {
   top: 0;
   left: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 3px #fff, 0 0 0 4px #28272142, 0 6px 20px #17130c50;
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 4px #28272142,
+    0 6px 20px #17130c50;
   background: #575955;
 }
 .handle {
@@ -1332,4 +1335,83 @@ input[type="range"] {
     inset: -16px;
     border-radius: 50%;
   }
+}
+
+/* Phone exports keep the images separate for the native share sheet. */
+#albumSave {
+  display: none;
+}
+@media (any-pointer: coarse), (max-width: 760px) {
+  #albumSave {
+    display: flex;
+    margin-bottom: 10px;
+  }
+  #albumSave:not([hidden]) ~ #download {
+    color: var(--ink);
+    background: white;
+    border: 1px solid var(--edge);
+    font-size: 14px;
+  }
+  #all {
+    min-height: 40px;
+    margin-top: 6px;
+  }
+}
+#album {
+  width: min(390px, 92vw);
+  padding: 20px 22px 22px;
+  max-height: 90svh;
+  overscroll-behavior: contain;
+}
+#albumClose {
+  width: 40px;
+  height: 40px;
+  margin: -6px -9px -6px 0;
+}
+#albumStatus {
+  margin-top: 15px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#albumProgress {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 10px;
+  margin-top: 12px;
+}
+#albumHint {
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 10px 0 16px;
+}
+#albumActions .quiet,
+#returnToShare {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 4px;
+}
+#albumPhoto {
+  display: block;
+  max-width: 100%;
+  max-height: 44svh;
+  margin: 0 auto;
+  object-fit: contain;
+  -webkit-touch-callout: default;
+  box-shadow: 0 2px 8px #21180c22;
+}
+#albumViewer .row {
+  margin-top: 12px;
+}
+#albumViewer a {
+  color: var(--accent);
+  text-decoration: none;
+  padding: 12px 4px;
+}
+#albumViewer .row button {
+  padding: 10px 6px;
+  min-height: 44px;
+}
+#albumViewer button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }

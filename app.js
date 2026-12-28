@@ -474,12 +474,12 @@ function roll() {
     }
     $("thumbs").append(t);
   }
-  show("all", list.length > 1);
-  $("all").innerHTML =
-    icons.Package +
-    "打包下载全部 (" +
-    list.filter((x) => !x.error && !x.demo).length +
-    ")";
+  const count = list.filter((i) => !i.error && !i.demo).length;
+  show("albumSave", count > 0);
+  $("albumLabel").textContent =
+    count > 1 ? "全部存到相册（" + count + " 张）" : "存到相册";
+  show("all", count > 1);
+  $("all").innerHTML = icons.Package + "打包下载全部 (" + count + ")";
   $("thumbs").scrollLeft = scroll;
   if (active) lock(true);
 }
@@ -724,7 +724,7 @@ async function startDemo() {
   await select(list[0]);
 }
 async function add(files) {
-  if (active || mode === "edit") {
+  if (active || album.open || mode === "edit") {
     notify("请先完成当前操作");
     return;
   }
@@ -1183,57 +1183,237 @@ function save(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-async function exportFiles(many) {
-  let items = (many ? list.filter((x) => !x.demo) : [current]).filter(
-    (i) => !i.error,
+// All three destinations use exactly the same corrected, composed images.
+// Release large source and intermediate canvases before starting the next print.
+async function renderFile(item) {
+  const src = await decode(item, 4608);
+  let print, composed;
+  try {
+    const data = pixels(src),
+      P = scaled(item.P, src);
+    src.width = 1;
+    const res = await job({
+      ...data,
+      s: 30,
+      film: item.film,
+      P,
+      refine: false,
+      opt: {
+        ...settings(item),
+        estimate: item.estimate,
+        tintEstimate: item.tintAmount,
+        wbEstimate: item.wb,
+      },
+    });
+    print = fromResult(res, 30);
+    res.out = null;
+    composed = compose(print, true);
+    if (composed !== print) print.width = 1;
+    return await toBlob(
+      composed,
+      format === "png" ? "image/png" : "image/jpeg",
+    );
+  } finally {
+    src.width = 1;
+    if (print) print.width = 1;
+    if (composed && composed !== print) composed.width = 1;
+  }
+}
+const album = $("album");
+let session = null;
+function canSend(files) {
+  if (
+    !files.length ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  )
+    return false;
+  try {
+    return navigator.canShare({ files });
+  } catch {
+    return false;
+  }
+}
+function releasePhoto() {
+  $("albumPhoto").removeAttribute("src");
+  $("savePhoto").removeAttribute("href");
+  if (session?.url) {
+    URL.revokeObjectURL(session.url);
+    session.url = null;
+  }
+}
+function closeAlbum() {
+  releasePhoto();
+  session = null;
+  album.close();
+}
+$("albumClose").onclick = closeAlbum;
+album.oncancel = (e) => {
+  e.preventDefault();
+  closeAlbum();
+};
+function openAlbum(total) {
+  session = { total, files: [], start: 0, limit: total, at: 0, sending: false };
+  $("albumTitle").textContent = total > 1 ? "全部存到相册" : "存到相册";
+  $("albumStatus").textContent = "准备照片…";
+  $("albumHint").textContent =
+    "正在生成 " + format.toUpperCase() + " 成片。关闭可取消。";
+  $("albumProgress").max = total;
+  $("albumProgress").value = 0;
+  show("albumActions", false);
+  show("albumViewer", false);
+  show("albumProgress", true);
+  album.showModal();
+  return session;
+}
+function viewPhoto(i) {
+  const s = session;
+  releasePhoto();
+  s.at = i;
+  const file = s.files[i];
+  s.url = URL.createObjectURL(file);
+  $("albumPhoto").src = $("savePhoto").href = s.url;
+  $("savePhoto").download = file.name;
+  $("prevPhoto").disabled = i === 0;
+  $("nextPhoto").disabled = i === s.total - 1;
+  $("albumStatus").textContent = "第 " + (i + 1) + " / " + s.total + " 张";
+  $("albumHint").textContent =
+    (s.noShare ? "当前浏览器无法直接分享这些图片。" : "") +
+    "长按成片可尝试保存到相册，也可逐张下载。";
+  show("albumViewer", true);
+  show("albumActions", false);
+  show("returnToShare", !s.noShare);
+  show("prevPhoto", s.total > 1);
+  show("nextPhoto", s.total > 1);
+}
+$("prevPhoto").onclick = () => viewPhoto(session.at - 1);
+$("nextPhoto").onclick = () => viewPhoto(session.at + 1);
+$("browsePhotos").onclick = () => viewPhoto(session.start);
+$("returnToShare").onclick = () => readyAlbum();
+function readyAlbum(message = "") {
+  const s = session;
+  releasePhoto();
+  show("albumProgress", false);
+  show("albumViewer", false);
+  let count = Math.min(s.limit, s.total - s.start);
+  while (count > 0 && !canSend(s.files.slice(s.start, s.start + count)))
+    count = Math.floor(count / 2);
+  if (!count) {
+    s.noShare = true;
+    viewPhoto(s.start);
+    return;
+  }
+  s.limit = count;
+  s.batch = s.files.slice(s.start, s.start + count);
+  const whole = count === s.total;
+  $("albumStatus").textContent = whole
+    ? "已准备好 " + count + " 张照片"
+    : "本批第 " +
+      (s.start + 1) +
+      "–" +
+      (s.start + count) +
+      " 张，共 " +
+      s.total +
+      " 张";
+  $("albumHint").textContent =
+    message +
+    (whole ? "" : "照片将分批打开。") +
+    "在系统菜单里选择「保存图像」或相册应用。没有保存选项时，可以逐张保存。";
+  $("sendPhotos").textContent = "打开系统分享（" + count + " 张）";
+  show("albumActions", true);
+  show("splitPhotos", count > 1);
+  $("splitPhotos").textContent = whole ? "分批保存" : "减小每批张数";
+  for (const b of $("albumActions").querySelectorAll("button"))
+    b.disabled = false;
+}
+$("splitPhotos").onclick = () => {
+  session.limit = Math.ceil(session.batch.length / 2);
+  readyAlbum();
+};
+// Web Share requires a fresh user gesture. Never await image processing here.
+$("sendPhotos").onclick = async () => {
+  const s = session;
+  if (!s || s.sending) return;
+  s.sending = true;
+  for (const b of $("albumActions").querySelectorAll("button"))
+    b.disabled = true;
+  try {
+    await navigator.share({ files: s.batch });
+    if (session !== s) return;
+    s.start += s.batch.length;
+    if (s.start === s.total) {
+      closeAlbum();
+      notify("分享菜单已关闭，请在相册中确认保存结果", 4200);
+    } else readyAlbum("已打开上一批的分享菜单。");
+  } catch (err) {
+    if (session !== s) return;
+    if (err.name === "AbortError") readyAlbum("已取消，可重新打开。");
+    else if (s.batch.length > 1) {
+      s.limit = Math.ceil(s.batch.length / 2);
+      readyAlbum("本次分享未完成，已减小批次。");
+    } else {
+      s.noShare = true;
+      viewPhoto(s.start);
+    }
+  } finally {
+    s.sending = false;
+  }
+};
+async function exportFiles(destination) {
+  if (active || album.open) return;
+  const single = destination === "single",
+    toAlbum = destination === "album";
+  const items = (single ? [current] : list.filter((i) => !i.demo)).filter(
+    (i) => i && !i.error,
   );
   if (!items.length) return notify("没有可导出的照片");
   lock(true);
-  let results = [];
+  const results = [],
+    names = new Set();
+  let s;
   try {
+    if (toAlbum) s = openAlbum(items.length);
     for (let [idx, item] of items.entries()) {
-      wait("正在导出 " + (idx + 1) + " / " + items.length);
-      let src = await decode(item, 4608);
-      let res = await job({
-        ...pixels(src),
-        s: 30,
-        film: item.film,
-        opt: {
-          ...settings(item),
-          estimate: item.estimate,
-          tintEstimate: item.tintAmount,
-          wbEstimate: item.wb,
-        },
-        P: scaled(item.P, src),
-        refine: false,
-      });
-      src.width = 1;
-      let c = compose(fromResult(res, 30), true),
-        blob = await toBlob(c, format === "png" ? "image/png" : "image/jpeg");
-      c.width = 1;
-      let stem =
+      const progress = idx + 1 + " / " + items.length;
+      if (toAlbum)
+        $("albumStatus").textContent = "正在生成 " + progress + " 张";
+      else wait("正在导出 " + progress);
+      const blob = await renderFile(item);
+      if (toAlbum && session !== s) return;
+      const stem =
         item.name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_") +
         (item.film === "p600" ? "-600" : "-instax-" + item.film);
       let name = stem + "." + format,
         n = 1;
-      while (results.some((x) => x.name === name))
-        name = stem + "-" + ++n + "." + format;
-      results.push({ name, blob });
+      while (names.has(name)) name = stem + "-" + ++n + "." + format;
+      names.add(name);
+      if (toAlbum) {
+        s.files.push(new File([blob], name, { type: blob.type }));
+        $("albumProgress").value = idx + 1;
+      } else results.push({ name, blob });
     }
-    if (many) {
+    if (toAlbum) {
+      readyAlbum();
+      return;
+    }
+    if (single) save(results[0].blob, results[0].name);
+    else {
       wait("正在打包…");
       save(await zip(results), "Frame600-" + format + ".zip");
-    } else save(results[0].blob, results[0].name);
+    }
     notify("已生成 " + results.length + " 张照片");
   } catch (e) {
+    if (toAlbum && session !== s) return;
+    if (toAlbum && album.open) closeAlbum();
     console.error(e);
     notify("导出失败，请尝试减少照片数量或改用 JPEG", 5000);
   } finally {
     lock(false);
   }
 }
-$("download").onclick = () => exportFiles(false);
-$("all").onclick = () => exportFiles(true);
+$("download").onclick = () => exportFiles("single");
+$("all").onclick = () => exportFiles("zip");
+$("albumSave").onclick = () => exportFiles("album");
 controls();
 shareControls();
 startDemo();

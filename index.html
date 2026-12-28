@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=5"><link rel="icon" href="mark.svg">
+<title>Frame 600 · 拍立得翻拍校正</title><link rel="stylesheet" href="style.css?v=6"><link rel="icon" href="mark.svg">
 </head><body>
 <header><div class="bar">
 <h1><img src="mark.svg" alt="">Frame <b>600</b></h1><span class="sub">拍立得翻拍校正</span>
@@ -47,10 +47,28 @@
 <label id="lblur"><span class="row">模糊强度<output id="vblur"></output></span><input type="range" id="radius" min="1" max="100" value="45"></label>
 </div>
 <div class="formats"><button id="png" class="on">PNG <span>无损</span></button><button id="jpg">JPEG <span>高清</span></button></div>
+<button class="primary" id="albumSave" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="16" height="16" rx="3"/><path d="M2 7v11a4 4 0 0 0 4 4h11M5 15l4-4 4 4 3-3 5 5"/><circle cx="15.5" cy="7.8" r="1.45"/></svg><span id="albumLabel">存到相册</span></button>
 <button class="dark" id="download"><i i="Download"></i>下载照片</button>
 <button class="quiet" id="all" hidden><i i="Package"></i>打包下载全部</button>
 </div></section></aside></main>
 <footer><span class="grow"></span><div class="stripe"></div><span class="footmark">FRAME 600</span></footer>
+
+<dialog id="album" aria-labelledby="albumTitle">
+<div class="row"><h2 id="albumTitle">存到相册</h2><button id="albumClose" aria-label="关闭相册导出"><i i="X"></i></button></div>
+<div id="albumStatus" role="status" aria-live="polite"></div>
+<progress id="albumProgress" aria-label="照片生成进度"></progress>
+<p id="albumHint"></p>
+<div id="albumActions" hidden>
+<button class="dark" id="sendPhotos">打开系统分享</button>
+<button class="quiet" id="splitPhotos">分批保存</button>
+<button class="quiet" id="browsePhotos">逐张保存</button>
+</div>
+<div id="albumViewer" hidden>
+<img id="albumPhoto" alt="校正后的成片">
+<div class="row"><button id="prevPhoto">上一张</button><a id="savePhoto">下载这张</a><button id="nextPhoto">下一张</button></div>
+<button class="quiet" id="returnToShare">返回批量保存</button>
+</div>
+</dialog>
 
 <dialog id="guide"><div class="row"><h2>使用说明</h2><button id="close" aria-label="关闭"><i i="X"></i></button></div>
 <h3>01　导入翻拍图</h3><p>让相纸四角完整入镜，尽量选择与边框反差大的背景。支持批量导入 JPG、PNG、HEIC、HEIF、WebP、AVIF、BMP 和 GIF 等。动态照片和动画只取静帧。原始相机 RAW 文件请先转换成 JPEG。</p>
@@ -59,9 +77,9 @@
 <p>Instax 的「自动白平衡」默认关闭，开启后只根据画面内接近中性的颜色校正。Polaroid 600 的「自动校正绿粉偏色」仅根据画面内部估算显影温度引起的偏色，不取样边框。偏绿时加粉，偏粉时加绿，数值表示实际调节方向和幅度。所有边框都可用。画面本身以绿色或粉色为主时，可关闭自动校正，用「色调」微调。</p>
 <h3>03　手动调节</h3><p>手动调节只改变画面内部，可在自动对比度的基础上微调。色调向左偏绿，向右偏粉，可在自动校正基础上继续调节。双击任意滑块恢复该项默认值。开启同步时基础和手动设置应用到全部照片，每张照片独立识别边框。</p>
 <h3>04　分享与导出</h3><p>打开「添加背景」后，画面会放大铺满画布，相纸完整居中。可选清晰或模糊、画布比例和相纸大小。导出设置用于整个批次。关闭时按各自的相纸比例导出，每毫米 30 像素。</p>
-<p>保存全部会生成 ZIP。刷新或关闭页面会清空导入记录，请先保存成片。</p>
+<p>在手机上导入多张后，点「全部存到相册」，等成片生成后点「打开系统分享」，在系统菜单中选择保存图像或相册应用。若浏览器限制多图分享，可分批或逐张保存。「打包下载全部」仍会生成 ZIP。刷新或关闭页面会清空导入记录，请先保存成片。</p>
 <button id="demo">重新打开示例</button></dialog>
 <canvas id="loupe" hidden aria-hidden="true"></canvas>
 <div id="drop" hidden>松开以导入照片</div>
-<script src="coast.js?v=4"></script><script src="icons.js?v=4"></script><script src="engine.js?v=4"></script><script src="app.js?v=5"></script>
+<script src="coast.js?v=4"></script><script src="icons.js?v=4"></script><script src="engine.js?v=4"></script><script src="app.js?v=6"></script>
 </body></html>
