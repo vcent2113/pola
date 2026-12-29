@@ -76,21 +76,34 @@
 #s-warmth {background:linear-gradient(to right,#84abdc,#e8e6e0,#e9ae5a) center/100% 5px no-repeat}
 #s-tint {background-size:100% 5px}
 #simControls[inert] {opacity:.52}
+/* Include the projecting paper in the save button's touch target. */
 #simSave {
-  width:100%;height:54px;padding-bottom:4px;flex:none;border-radius:14px;
-  background:#000;color:#fff;touch-action:manipulation
+  position:relative;width:100%;height:62px;flex:none;border-radius:14px;
+  overflow:visible;touch-action:manipulation
+}
+#simSave::before {
+  content:"";position:absolute;inset:0 0 8px;border-radius:inherit;background:var(--ink)
 }
 #simSave .slot {
-  width:85.6%;border-top:10px solid currentColor;pointer-events:none;
-  clip-path:polygon(0 0,100% 0,calc(100% - 1px) 100%,1px 100%)
+  position:absolute;top:14px;width:min(86%,460px);height:10px;
+  background:#000;border-radius:1.5px;box-shadow:0 1px 0 #ffffff26;
+  filter:drop-shadow(0 1px 0 #25272129) drop-shadow(0 2px 2px #20211d1c)
 }
-#simSave:focus-visible {outline:2px solid #000}
-#simSave:enabled:focus-visible .slot {transform:scaleY(1.25)}
+#simSave .sheet {
+  position:absolute;inset:4px 4% auto;height:44px;background:#fefefc;
+  clip-path:polygon(5% 0,95% 0,100% 100%,0 100%)
+}
+#simSave .sheet::before {
+  content:"";position:absolute;inset:0 7% 18px;background:#999;
+  clip-path:polygon(3% 0,97% 0,100% 100%,0 100%)
+}
+#simSave:focus-visible {outline:2px solid var(--ink)}
 @media (hover:hover) {
-  #simSave:enabled:hover .slot {transform:scaleY(1.25)}
+  #simSave:enabled:hover::before {background:#20201f}
 }
-@media (prefers-reduced-motion:no-preference) {
-  #simSave .slot {transition:transform .14s ease}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  #simSave .sheet {transition:height .18s ease-out}
+  #simSave:enabled:hover .sheet {height:48px}
 }
 #simGuide {max-width:min(92vw,465px)}
 #simStage.cropping #simTools,#simStage.cropping #caption {display:none}
@@ -129,7 +142,7 @@
 }
 @media(max-width:760px) and (min-height:655px) {
   /* Leave room for the wheel, folded adjustments and download together. */
-  #simulator {--preview-h:clamp(350px,min(56svh,100svh - 382px - env(safe-area-inset-bottom)),612px)}
+  #simulator {--preview-h:clamp(350px,min(56svh,100svh - 390px - env(safe-area-inset-bottom)),612px)}
   #simStage {height:var(--preview-h);position:sticky;top:0;z-index:4;box-shadow:0 -13px 0 #f8f8f5}
   #simControls :is(input,button,[role=slider]) {scroll-margin-top:calc(var(--preview-h) + 12px)}
 }
