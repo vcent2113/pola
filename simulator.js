@@ -157,8 +157,14 @@ const simulator = (() => {
   const step=25;
   function metering() {
     const {lo,hi,at=0,tone=0}=photo.range||hist.auto;
-    const perStep=Math.max(1,Math.round((hi-lo)/32));
-    const offset=-(photo.opt.exposure-at)*perStep/step;
+    // Three marked steps shift 28% of the selected span in either direction.
+    // Round the cumulative travel at each mark so it matches manual input.
+    // Interpolate between marks for continuous wheel and slider movement.
+    const perStep=(hi-lo)*.28/3;
+    const marks=(at-photo.opt.exposure)/step;
+    const whole=Math.floor(marks);
+    const from=Math.round(whole*perStep),to=Math.round((whole+1)*perStep);
+    const offset=from+(to-from)*(marks-whole);
     const pan=clamp(offset,-lo,255-hi);
     // Only use the old midtone curve for compensation beyond a hard stop.
     const exposure=clamp(tone+(pan-offset)*step/perStep,-100,100);
