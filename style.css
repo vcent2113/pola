@@ -1433,3 +1433,17 @@ input[type="range"] {
   opacity: 0.35;
   cursor: default;
 }
+
+#editing #replacePaper { width: 42px; padding: 0; }
+#replacePaper svg { width: 21px; height: 21px; }
+#editing #replacePaper[aria-pressed="true"] { color: white; background: var(--accent); }
+#paper:has(.handle) { user-select: none; }
+#guides.inner #poly { fill-opacity: 0; }
+#paperChoice:has(#model:disabled)::after { display: none; }
+#model:disabled { padding-inline: 8px; color: var(--ink); opacity: 1; }
+@media(max-width:760px), (pointer:coarse) {
+  #editing button { height: 40px; padding-inline: clamp(6px, 2.5vw, 11px); }
+}
+@media(max-width:365px) {
+  #editing button { padding-inline: 7px; gap: 4px; }
+}

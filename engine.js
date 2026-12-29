@@ -2,6 +2,7 @@
 // nominal margins, then remap it to its own stock's image and paper sizes.
 function stock(id = "p600") {
   const [name, w, h, iw, ih, x, y] = {
+    paper: ["Polaroid 600", 88, 107, 77, 77, 5.5, 5.7],
     p600: ["Polaroid 600", 88, 107, 77, 79, 5.6, 5.7],
     mini: ["Instax Mini", 54, 86, 46, 62, 4, 7],
     square: ["Instax Square", 72, 86, 62, 62, 5, 7],
@@ -773,15 +774,26 @@ function geometry(D, w, h, P, refine = true, F = stock()) {
 }
 function warp(D, w, h, geo, s) {
   const F = stock(geo.film);
+  const inner = F.id === "paper";
   const outer = hom(geo.P),
-    [ot, or, ob, ol, it, ir, ib, il] = geo.curves.map((c) => spline(0, 1, c));
+    [ot, or, ob, ol, it, ir, ib, il] = (geo.curves || []).map((c) => spline(0, 1, c));
   const W = s * F.w,
     H = s * F.h,
     out = new Uint8ClampedArray(W * H * 3);
   const mix = (a, b, t) => a + (b - a) * t;
+  // In template mode the supplied quadrilateral IS the image, not the sheet.
+  // Keep the bicubic sampling footprint inside the selected original pixels.
+  const inset = inner ? Math.min(.025, 2.2 / Math.min(...geo.P.map(([x,y],i) => {
+    const [a,b] = geo.P[(i+1)%4];
+    return Math.hypot(a-x,b-y);
+  }))) : 0;
   function map(x, y) {
     let a = (x - F.x) / F.iw,
       b = (y - F.y) / F.ih;
+    if (inner) {
+      const inside = v => Math.max(inset, Math.min(1-inset, v));
+      return outer(inside(a),inside(b));
+    }
     let l = F.x + il(b),
       r = F.right - ir(b),
       t = F.y + it(a),
@@ -809,8 +821,10 @@ function warp(D, w, h, geo, s) {
       -0.5 * x * x * a,
     ];
   }
-  for (let j = 0, index = 0; j < H; j++)
-    for (let i = 0; i < W; i++) {
+  const x0 = inner ? Math.round(s*F.x) : 0, x1 = inner ? Math.round(s*F.right) : W;
+  const y0 = inner ? Math.round(s*F.y) : 0, y1 = inner ? Math.round(s*F.bottom) : H;
+  for (let j = y0; j < y1; j++)
+    for (let i = x0, index = 3*(j*W+x0); i < x1; i++) {
       let [u, v] = map((i + 0.5) / s, (j + 0.5) / s),
         x = Math.min(w - 2.01, Math.max(1, u - 0.5)),
         y = Math.min(h - 2.01, Math.max(1, v - 0.5)),
@@ -1207,6 +1221,7 @@ function processJob({ data }) {
       unsure = false;
     if (!base) {
       self.cache = {};
+      if (film === "paper") geo = { P, film, good:true };
       if (!geo) {
         const orient = !P,
           autoFilm = !film;
@@ -1235,15 +1250,16 @@ function processJob({ data }) {
       if (mode !== "outline") base = warp(D, w, h, geo, s);
     }
     const F = stock(geo?.film || film),
-      instax = F.id !== "p600";
+      template = F.id === "paper",
+      instax = !template && F.id !== "p600";
     let result = { geo, key, film: F.id };
     let transfer = [];
     if (base) {
       const tintAmount = instax
         ? 0
         : (self.cache.tintAmount ??= opt.tintEstimate ?? estimateTint(base, s));
-      let detected = opt.detected || kindOfPrint(base, s, F);
-      let border = opt.border && opt.border !== "auto" ? opt.border : detected;
+      let detected = template ? "paper" : opt.detected || kindOfPrint(base, s, F);
+      let border = template ? "paper" : opt.border && opt.border !== "auto" ? opt.border : detected;
       result.detected = detected;
       const sig = JSON.stringify([
         border,
@@ -1312,4 +1328,87 @@ function imageWorker() {
   let w = new Worker(url);
   URL.revokeObjectURL(url);
   return w;
+}
+
+// The outside of the paper may be missing. Fit four independent image edges
+// near the expected window, using only the unmodified capture for sampling.
+function windowCorners({D,w,h}, outer, film) {
+  const f=stock(film), project=hom(outer);
+  const corners=[[0,0],[1,0],[1,1],[0,1]];
+  const nominal=corners.map(([u,v])=>project((f.x+u*f.iw)/f.w,(f.y+v*f.ih)/f.h));
+  const bound=(v,max)=>Math.min(max,Math.max(0,v));
+  const index=([x,y])=>4*(bound(Math.floor(y),h-1)*w+bound(Math.floor(x),w-1));
+  const diff=(a,b)=>Math.max(Math.abs(D[a]-D[b]),Math.abs(D[a+1]-D[b+1]),Math.abs(D[a+2]-D[b+2]));
+  const median=(values,p=.5)=>values.sort((a,b)=>a-b)[Math.floor(values.length*p)];
+  function fit(seed,clipped) {
+    const map=hom(seed);
+    let score=0;
+    const edges=corners.map((_,side)=>{
+      const points=[];
+      const locate=(t,d)=>map(...[[t,d],[1-d,t],[t,1-d],[d,t]][side]);
+      // Keep the strongest coherent paper-to-image transition on each ray.
+      for(let i=0;i<43;i++){
+        const t=.09+.82*i/42;
+        let best=12,depth;
+        for(let j=clipped?1:-60;j<=(clipped?225:125);j+=2){
+          const d=j/1000, outside=index(locate(t,d-.003)), inside=index(locate(t,d+.003));
+          const flat=diff(outside,index(locate(t,d-.012)));
+          const delta=diff(outside,inside);
+          const strength=(delta+.35*diff(outside,index(locate(t,d+.008))))/
+            (1+flat/25)/(1+Math.abs(d)*(clipped?5:20));
+          if(strength>best){best=strength;depth=d;}
+        }
+        if(depth!=null)points.push([t,depth]);
+      }
+      let group=[],slope=0;
+      for(const [t,d] of points)for(const [u,e] of points){
+        if(u-t<.3)continue;
+        const m=(e-d)/(u-t);
+        if(Math.abs(m)>.25)continue;
+        const hits=points.filter(([x,y])=>Math.abs(d+m*(x-t)-y)<.009);
+        if(hits.length>group.length){group=hits;slope=m;}
+      }
+      if(group.length<15)return ()=>0;
+      score+=group.length;
+      // Fit the tilt robustly, then bias just inside slight paper curvature.
+      const slopes=[];
+      for(const [t,d] of group)for(const [u,e] of group)
+        if(u-t>.2)slopes.push((e-d)/(u-t));
+      if(slopes.length)slope=median(slopes);
+      const intercept=median(group.map(([t,d])=>d-slope*t),.94)+.002;
+      return t=>slope*t+intercept;
+    });
+    const P=corners.map(([x,y])=>{
+      let a=x,b=y;
+      for(let i=0;i<4;i++){
+        a=x+(x?-1:1)*edges[x?1:3](b);
+        b=y+(y?-1:1)*edges[y?2:0](a);
+      }
+      let [X,Y]=map(a,b);
+      return [bound(X,w),bound(Y,h)];
+    });
+    return {P,score};
+  }
+  let best=fit(nominal,false);
+  if(best.score<142){
+    // When the paper is cut off, use the actual photo bounds as another seed.
+    const all=corners.map(([x,y])=>[x*w,y*h]);
+    const k=all.reduce((m,p,i)=>Math.hypot(p[0]-outer[0][0],p[1]-outer[0][1])<
+      Math.hypot(all[m][0]-outer[0][0],all[m][1]-outer[0][1])?i:m,0);
+    const rotated=all.slice(k).concat(all.slice(0,k));
+    for(const seed of [outer,rotated]){
+      let q=fit(seed,true);
+      if(q.score>best.score+12)best=q;
+    }
+    if(best.score<40 && Math.abs(Math.log(w/h))<.09)return rotated;
+  }
+  // Crop the long dimension in the print plane, so a rectangular exposure
+  // (including the 77 x 79 mm 600 opening) is not squeezed into a square.
+  const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const [a,b,c,d]=best.P;
+  const ratio=(len(a,b)+len(d,c))/(len(b,c)+len(a,d));
+  const expected=f.iw/f.ih;
+  const aspect=Math.abs(Math.log(ratio/expected))<.15 ? expected : Math.abs(Math.log(ratio))<.12 ? 1 : ratio;
+  const u=Math.min(1,1/aspect),v=Math.min(1,aspect),map=hom(best.P);
+  return corners.map(([x,y])=>map(.5+(x-.5)*u,.5+(y-.5)*v));
 }

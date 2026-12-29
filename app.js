@@ -180,19 +180,24 @@ function fillRange(el, v) {
 }
 function controls() {
   const opt = current?.opt || defaults;
+  const template = current?.film === "paper";
   const detected = current?.detected || "white",
     override = current?.border || "auto";
-  const kind = override === "auto" ? detected : override,
+  const kind = template || override === "auto" ? detected : override,
     protect = kind !== "white";
-  $("detected").textContent = "自动 · " + borderNames[detected];
-  $("border").value = override;
+  $("detected").textContent = template ? "白框模板" : "自动 · " + borderNames[detected];
+  $("border").value = template ? "auto" : override;
+  $("model").disabled = $("border").disabled = active || template;
+  $("guard").textContent = template
+    ? "已套用扫描白框。可在「调整边框」中再次点相纸图标，恢复原框。"
+    : "已保留原边框，停用依赖白框的校正。";
   $("film").dataset.border = kind;
   const f = stock(current?.film),
-    instax = f.id !== "p600";
+    instax = !template && f.id !== "p600";
   $("modelAuto").textContent =
-    "自动 · " + stock(current?.recognized || f.id).name;
+    template ? "白框模板 · 1:1" : "自动 · " + stock(current?.recognized || f.id).name;
   $("stockName").textContent = f.name;
-  $("model").value = current?.manualFilm || "auto";
+  $("model").value = template ? "auto" : current?.manualFilm || "auto";
   $("stockSize").textContent = f.w + " × " + f.h + " mm";
   const px = Math.min(38 / f.h, 40 / f.w);
   $("film").style.width = px * f.w + "px";
@@ -419,15 +424,24 @@ function job(data) {
   chain = task.catch(() => {});
   return task;
 }
+// Decode the scanned paper once, only if this photo uses the template.
+let templateImage;
+async function loadPaper() {
+  if (templateImage) return;
+  const im = new Image();
+  im.src = paperURI;
+  await im.decode();
+  templateImage = im;
+}
 function fromResult(res, s) {
   const f = stock(res.film);
   let c = make(f.w * s, f.h * s);
   c.stock = f;
-  c.getContext("2d").putImageData(
-    new ImageData(res.out, c.width, c.height),
-    0,
-    0,
-  );
+  const g = c.getContext("2d"), data = new ImageData(res.out, c.width, c.height);
+  if (f.id === "paper") {
+    g.drawImage(templateImage, 0, 0, c.width, c.height);
+    g.putImageData(data, 0, 0, Math.round(f.x*s), Math.round(f.y*s), f.iw*s, f.ih*s);
+  } else g.putImageData(data, 0, 0);
   return c;
 }
 function thumb(c) {
@@ -639,7 +653,7 @@ function setMode(m) {
 }
 function savePreview(item, res) {
   item.film = res.film;
-  if (!item.manualFilm) item.recognized = res.film;
+  if (!item.manualFilm && res.film !== "paper") item.recognized = res.film;
   item.wb = res.wb;
   item.tintAmount = res.tintAmount;
   item.estimate = res.autoContrast;
@@ -660,7 +674,7 @@ async function processOne(item) {
       ...pixels(c),
       s: 10,
       opt: { ...settings(item), detected: undefined },
-      film: item.manualFilm || item.film,
+      film: item.film === "paper" ? "paper" : item.manualFilm || item.film,
       P: item.P && scaled(item.P, c),
       refine: !item.P,
     });
@@ -887,6 +901,8 @@ function handles() {
       "points",
       handlePoints.map(([x, y]) => x * 1000 + "," + y * 1000).join(" "),
     );
+    $("shade").setAttribute("d","M0 0H1000V1000H0Z M"+
+      handlePoints.map(([x,y])=>x*1000+" "+y*1000).join("L")+"Z");
     paper.querySelectorAll(".handle").forEach((b, i) => {
       b.style.left = handlePoints[i][0] * 100 + "%";
       b.style.top = handlePoints[i][1] * 100 + "%";
@@ -964,27 +980,65 @@ function handles() {
   });
   reposition();
 }
-$("outline").onclick = () => {
-  if (!source) return;
-  handlePoints = structuredClone(current.P);
+// Keep both selections in a draft. Cancel never changes the saved photo.
+let draft;
+function guessWindow() {
+  const p=windowCorners(pixels(source),scaled(draft.outer,source),draft.film);
+  return normalized(p,source);
+}
+function editSelection() {
+  endCornerDrag();
+  if (draft.use && !draft.inner) draft.inner = guessWindow();
+  handlePoints = draft.use ? draft.inner : draft.outer;
+  $("replacePaper").setAttribute("aria-pressed", String(draft.use));
+  $("shade").style.display = draft.use ? "" : "none";
+  $("guides").classList.toggle("inner", draft.use);
   setMode("edit");
-  notify("拖动四角对齐相纸外沿，实心点为左上角");
+  notify(draft.use ? "只框选画面，应用后自动套上白框" : "拖动四角对齐相纸外沿，实心点为左上角",2300);
+}
+$("outline").onclick = () => {
+  if (!source || !current.P || active) return;
+  const use = current.film === "paper";
+  draft = {
+    use,
+    film: use ? current.original.film : current.film,
+    outer: structuredClone(use ? current.original.P : current.P),
+    inner: use ? structuredClone(current.P) : null,
+  };
+  editSelection();
+};
+$("replacePaper").onclick = () => {
+  draft.use = !draft.use;
+  editSelection();
 };
 $("turn").onclick = () => {
   handlePoints.unshift(handlePoints.pop());
   draw();
 };
-$("cancel").onclick = () => setMode("after");
+function finishEdit() {
+  draft = handlePoints = null;
+  show("notice",false);
+  setMode("after");
+}
+$("cancel").onclick = finishEdit;
 $("detectAgain").onclick = async () => {
   lock(true);
   try {
-    let r = await job({
-      ...pixels(source),
-      film: current.manualFilm,
-      mode: "outline",
-    });
-    handlePoints = normalized(r.geo.P, source);
-    draw();
+    if (draft.use) {
+      draft.inner = guessWindow();
+    } else {
+      const r = await job({
+        ...pixels(source),
+        film: current.manualFilm,
+        mode: "outline",
+      });
+      draft.outer = normalized(r.geo.P, source);
+      draft.film = r.film;
+      draft.inner = null;
+    }
+    editSelection();
+  } catch {
+    notify("识别失败，请手动调整四角");
   } finally {
     lock(false);
   }
@@ -1001,18 +1055,20 @@ $("apply").onclick = async () => {
   lock(true);
   wait("正在调整边框…");
   try {
+    if (draft.use) await loadPaper();
     let r = await job({
       ...pixels(source),
       s: 10,
       opt: { ...settings(current), detected: undefined },
-      film: current.manualFilm,
+      film: draft.use ? "paper" : current.manualFilm,
       P: scaled(handlePoints, source),
       refine: false,
     });
+    current.original = draft.use ? { P: structuredClone(draft.outer), film:draft.film } : null;
     current.P = structuredClone(handlePoints);
     current.review = false;
     savePreview(current, r);
-    setMode("after");
+    finishEdit();
     roll();
   } catch {
     notify("边框校正失败，请重新选取四角");
@@ -1392,7 +1448,7 @@ async function exportFiles(destination) {
       if (toAlbum && session !== s) return;
       const stem =
         item.name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_") +
-        (item.film === "p600" ? "-600" : "-instax-" + item.film);
+        (item.film === "paper" ? "-600-square" : item.film === "p600" ? "-600" : "-instax-" + item.film);
       let name = stem + "." + format,
         n = 1;
       while (names.has(name)) name = stem + "-" + ++n + "." + format;
