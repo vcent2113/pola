@@ -732,7 +732,7 @@ async function add(files) {
     .filter((f) => f.size > 0)
     .map(entry);
   if (!batch.length) return notify("请选择有效的照片文件");
-  if ($("same").checked) batch.forEach((i) => (i.opt = { ...current.opt }));
+  syncBasic(batch);
   list = list.filter((i) => !i.demo);
   list.push(...batch);
   current = batch[0];
@@ -1050,11 +1050,19 @@ view.onpointermove = (e) => {
 };
 view.onlostpointercapture = () => (drag = null);
 new ResizeObserver(layout).observe(view);
+// Each photo owns its manual edits, even when basic corrections are linked.
+function syncBasic(targets) {
+  if (!$("same").checked || !current) return;
+  const keys = Object.keys(basicDefaults);
+  for (const item of targets) {
+    if (item === current) continue;
+    for (const key of keys) item.opt[key] = current.opt[key];
+  }
+}
 function adjust() {
   let item = current,
     seq = ++version;
   controls();
-  if ($("same").checked) list.forEach((x) => (x.opt = { ...item.opt }));
   if (!base || item.error) return;
   if (mode !== "after") setMode("after");
   clearTimeout(timer);
@@ -1081,16 +1089,18 @@ for (let id of Object.keys(defaults))
   $(id).oninput = () => {
     let el = $(id);
     current.opt[id] = el.type === "checkbox" ? el.checked : +el.value;
+    if (id in basicDefaults) syncBasic(list);
     adjust();
   };
 $("reset").onclick = () => {
   Object.assign(current.opt, basicDefaults);
+  syncBasic(list);
   adjust();
 };
 $("same").onchange = () => {
   if ($("same").checked) {
-    adjust();
-    notify("已同步调节参数，相纸规格和边框按照片保留");
+    syncBasic(list);
+    notify("已同步基础校正，手动调节仍逐张保留");
   }
 };
 $("more").onclick = $("add").onclick = () => $("files").click();
