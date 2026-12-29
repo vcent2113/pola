@@ -102,19 +102,20 @@ h2 {
   margin: 0;
 }
 h1 {
-  gap: 5px;
-  font:
-    800 27px/1 Arial,
-    sans-serif;
-  letter-spacing: -1.55px;
+  gap: 9px;
+  flex: none;
 }
-h1 img {
+.camera {
   width: 37px;
-  margin-right: 6px;
+  height: 37px;
 }
-h1 b {
-  font-weight: 500;
-  letter-spacing: -1.2px;
+.wordmark {
+  width: 190px;
+  height: auto;
+}
+.bar button {
+  flex: none;
+  white-space: nowrap;
 }
 .sub {
   padding-left: 23px;
@@ -594,8 +595,9 @@ footer svg {
   width: 15px !important;
 }
 .footmark {
-  font: 600 11px Arial;
-  letter-spacing: 1.6px;
+  width: 94px;
+  height: auto;
+  opacity: .7;
 }
 .stripe {
   width: 44px;
@@ -679,11 +681,14 @@ h3 {
     display: none;
   }
   .bar h1 {
-    font-size: 22px;
-    gap: 3px;
+    gap: 7px;
   }
-  .bar h1 img {
+  .camera {
     width: 31px;
+    height: 31px;
+  }
+  .wordmark {
+    width: min(36.55vw, 143px);
   }
   .primary {
     padding: 10px 12px;
@@ -1291,6 +1296,19 @@ input[type="range"] {
 @media (max-width: 760px) and (min-height: 620px) {
   body.compact #paperChoice {
     display: none;
+  }
+}
+@media (max-width: 375px) {
+  .bar {
+    gap: 8px;
+  }
+  .camera {
+    width: 27px;
+    height: 27px;
+  }
+  #add {
+    padding-inline: 8px;
+    gap: 5px;
   }
 }
 @media (max-width: 360px) {
