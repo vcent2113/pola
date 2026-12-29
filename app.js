@@ -32,10 +32,7 @@ const borderNames = {
 let list = [],
   current = null,
   mode = "after",
-  format = "png",
   handlePoints = null,
-  zoom = 1,
-  shift = [0, 0],
   timer,
   toastTimer,
   active = false;
@@ -101,9 +98,9 @@ for (const [id, label] of Object.entries({
 }
 // Touch browsers do not consistently dispatch dblclick on a native range.
 // Recognize two short stationary taps, ignoring drags, page scrolls and pinches.
-for (const el of document.querySelectorAll('input[type="range"]')) {
+function enableRangeReset(el, allowed = () => !active && !el.disabled && current) {
   const resetValue = () => {
-    if (active || el.disabled || !current) return;
+    if (!allowed()) return;
     el.value = el.defaultValue;
     el.dispatchEvent(new Event("input", { bubbles: true }));
   };
@@ -161,6 +158,7 @@ for (const el of document.querySelectorAll('input[type="range"]')) {
     { passive: false },
   );
 }
+for (const el of document.querySelectorAll('#corrector input[type="range"]')) enableRangeReset(el);
 for (let b of document.querySelectorAll(".head")) {
   b.onclick = () => {
     const key = b.getAttribute("aria-controls"),
@@ -296,7 +294,7 @@ function lock(v) {
   if (v) endCornerDrag();
   active = v;
   document
-    .querySelectorAll("main button, main input,main select,#add,#demo")
+    .querySelectorAll("#corrector button, #corrector input,#corrector select,#add,#demo,#simMode")
     .forEach((b) => (b.disabled = v));
   if (!v) {
     wait("");
@@ -309,11 +307,11 @@ function make(w, h) {
   c.height = h;
   return c;
 }
-function toBlob(c, type = "image/png") {
+function encodeJPEG(c) {
   return new Promise((resolve, reject) =>
     c.toBlob(
       (b) => (b ? resolve(b) : reject(Error("图像编码失败"))),
-      type,
+      "image/jpeg",
       0.97,
     ),
   );
@@ -501,25 +499,27 @@ let source = null,
   base = null,
   preview = null,
   version = 0;
+const scanViewer = photoViewer(view,paper,{
+  enabled:()=>mode!=="edit"&&!active&&!!current&&!current.error,
+  detail:()=>2.5,limit:()=>4,
+  changed:scale=>{$("fit").textContent=Math.round(scale*100)+"%"}
+});
 function layout() {
-  if (!canvas.width) return;
+  if (!canvas.width || $("corrector").hidden) return;
   let compact = document.body.classList.contains("compact");
   let f =
     Math.min(
       (view.clientWidth - (compact ? 108 : 44)) / canvas.width,
       (view.clientHeight - (compact ? 20 : 146)) / canvas.height,
-    ) * zoom;
+    );
   let w = canvas.width * f,
     h = canvas.height * f;
   paper.style.width = w + "px";
   paper.style.height = h + "px";
-  let lim = (a, b) => Math.max(-b, Math.min(b, a));
-  shift[0] = lim(shift[0], Math.max(0, (w - view.clientWidth) / 2 + 50));
-  shift[1] = lim(shift[1], Math.max(0, (h - view.clientHeight) / 2 + 60));
-  paper.style.transform = "translate(" + shift[0] + "px," + shift[1] + "px)";
-  $("fit").textContent = Math.round(zoom * 100) + "%";
-  view.classList.toggle("moving", zoom > 1 || mode === "edit");
-  view.style.cursor = zoom > 1 ? "grab" : "default";
+  view.classList.toggle("moving", mode === "edit");
+  paper.tabIndex=mode==="edit"?-1:0;
+  if(mode==="edit")paper.removeAttribute("role");else paper.setAttribute("role","button");
+  scanViewer.refresh();
 }
 // Share canvas: sample only the emulsion. Three separable box passes run at
 // reduced resolution for consistent blur on browsers without CanvasFilter.
@@ -637,7 +637,7 @@ function draw() {
   show("guides", mode === "edit");
   for (let id of ["before", "after"]) $(id).classList.toggle("on", id === mode);
   document
-    .querySelectorAll(".stagebar,aside,#roll")
+    .querySelectorAll(".stagebar,#corrector aside,#roll")
     .forEach((el) => (el.inert = mode === "edit"));
   document.querySelector(".stagebar").style.visibility =
     mode === "edit" ? "hidden" : "visible";
@@ -647,8 +647,7 @@ function draw() {
 }
 function setMode(m) {
   mode = m;
-  shift = [0, 0];
-  zoom = 1;
+  scanViewer.reset();
   draw();
 }
 function savePreview(item, res) {
@@ -690,8 +689,7 @@ async function select(item) {
   current = item;
   controls();
   roll();
-  zoom = 1;
-  shift = [0, 0];
+  scanViewer.reset();
   mode = "after";
   lock(true);
   wait("正在校正…");
@@ -751,8 +749,7 @@ async function add(files) {
   list.push(...batch);
   current = batch[0];
   mode = "after";
-  zoom = 1;
-  shift = [0, 0];
+  scanViewer.reset();
   controls();
   lock(true);
   roll();
@@ -1078,33 +1075,9 @@ $("apply").onclick = async () => {
 };
 $("before").onclick = () => setMode("before");
 $("after").onclick = () => setMode("after");
-$("plus").onclick = () => {
-  zoom = Math.min(4, zoom + 0.25);
-  layout();
-};
-$("minus").onclick = () => {
-  zoom = Math.max(0.5, zoom - 0.25);
-  layout();
-};
-$("expand").onclick = $("fit").onclick = () => {
-  zoom = 1;
-  shift = [0, 0];
-  layout();
-};
-let drag;
-view.onpointerdown = (e) => {
-  if (zoom > 1) {
-    drag = [e.clientX - shift[0], e.clientY - shift[1]];
-    view.setPointerCapture(e.pointerId);
-  }
-};
-view.onpointermove = (e) => {
-  if (drag && view.hasPointerCapture(e.pointerId)) {
-    shift = [e.clientX - drag[0], e.clientY - drag[1]];
-    layout();
-  }
-};
-view.onlostpointercapture = () => (drag = null);
+$("plus").onclick = () => scanViewer.step(.25);
+$("minus").onclick = () => scanViewer.step(-.25);
+$("expand").onclick = $("fit").onclick = () => scanViewer.reset(true);
 new ResizeObserver(layout).observe(view);
 // Each photo owns its manual edits, even when basic corrections are linked.
 function syncBasic(targets) {
@@ -1161,7 +1134,7 @@ $("same").onchange = () => {
 };
 $("more").onclick = $("add").onclick = () => $("files").click();
 $("files").onchange = (e) => {
-  add(e.target.files);
+  importPhotos(e.target.files);
   e.target.value = "";
 };
 window.ondragover = (e) => {
@@ -1174,7 +1147,7 @@ window.ondragleave = (e) => {
 window.ondrop = (e) => {
   e.preventDefault();
   show("drop", false);
-  add(e.dataTransfer.files);
+  importPhotos(e.dataTransfer.files);
 };
 $("help").onclick = () => $("guide").showModal();
 $("close").onclick = () => $("guide").close();
@@ -1192,12 +1165,7 @@ $("demo").onclick = () => {
   }
   select(d);
 };
-for (let id of ["png", "jpg"])
-  $(id).onclick = () => {
-    format = id;
-    for (let k of ["png", "jpg"]) $(k).classList.toggle("on", id === k);
-  };
-// Standard ZIP store, since the source PNG and JPEG data are already compressed.
+// Standard ZIP store for already compressed JPEGs.
 const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let n = 0; n < 8; n++) i = (i >>> 1) ^ (i & 1 ? 0xedb88320 : 0);
   return i;
@@ -1275,10 +1243,7 @@ async function renderFile(item) {
     res.out = null;
     composed = compose(print, true);
     if (composed !== print) print.width = 1;
-    return await toBlob(
-      composed,
-      format === "png" ? "image/png" : "image/jpeg",
-    );
+    return await encodeJPEG(composed);
   } finally {
     src.width = 1;
     if (print) print.width = 1;
@@ -1323,7 +1288,7 @@ function openAlbum(total) {
   $("albumTitle").textContent = total > 1 ? "全部存到相册" : "存到相册";
   $("albumStatus").textContent = "准备照片…";
   $("albumHint").textContent =
-    "正在生成 " + format.toUpperCase() + " 成片。关闭可取消。";
+    "正在生成 JPG 成片。关闭可取消。";
   $("albumProgress").max = total;
   $("albumProgress").value = 0;
   show("albumActions", false);
@@ -1449,9 +1414,9 @@ async function exportFiles(destination) {
       const stem =
         item.name.replace(/\.[^.]*$/, "").replace(/[\\/:*?"<>|]/g, "_") +
         (item.film === "paper" ? "-600-square" : item.film === "p600" ? "-600" : "-instax-" + item.film);
-      let name = stem + "." + format,
+      let name = stem + ".jpg",
         n = 1;
-      while (names.has(name)) name = stem + "-" + ++n + "." + format;
+      while (names.has(name)) name = stem + "-" + ++n + ".jpg";
       names.add(name);
       if (toAlbum) {
         s.files.push(new File([blob], name, { type: blob.type }));
@@ -1465,14 +1430,14 @@ async function exportFiles(destination) {
     if (single) save(results[0].blob, results[0].name);
     else {
       wait("正在打包…");
-      save(await zip(results), "Frame600-" + format + ".zip");
+      save(await zip(results), "Frame600-jpg.zip");
     }
     notify("已生成 " + results.length + " 张照片");
   } catch (e) {
     if (toAlbum && session !== s) return;
     if (toAlbum && album.open) closeAlbum();
     console.error(e);
-    notify("导出失败，请尝试减少照片数量或改用 JPEG", 5000);
+    notify("导出失败，请重试或减少照片数量", 5000);
   } finally {
     lock(false);
   }
@@ -1482,11 +1447,11 @@ $("all").onclick = () => exportFiles("zip");
 $("albumSave").onclick = () => exportFiles("album");
 controls();
 shareControls();
-startDemo();
 // Keep a compact preview in view while changing settings on narrow screens.
 const narrow = matchMedia("(max-width:760px) and (min-height:620px)");
 function compactPreview() {
-  let main = document.querySelector("main"),
+  if ($("corrector").hidden) return;
+  let main = $("corrector"),
     stage = $("stage"),
     body = document.body;
   const small = body.classList.contains("compact");
@@ -1502,8 +1467,7 @@ function compactPreview() {
       "--reserve",
       Math.max(0, old - stage.offsetHeight) + "px",
     );
-    zoom = 1;
-    shift = [0, 0];
+    scanViewer.reset();
   } else {
     body.classList.remove("compact");
     main.style.removeProperty("--reserve");

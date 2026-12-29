@@ -221,6 +221,18 @@ aside > section {
 .switch button:not(.on):hover {
   color: var(--accent);
 }
+#print, #paper:not(:has(.handle)) {
+  cursor: zoom-in;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+#simWindow:is(.magnified,.zooming) {overflow:hidden;border-radius:6px}
+#simWindow.magnified #print, #view.magnified #paper {cursor:zoom-out;touch-action:none}
+#simWindow.magnified #print:active, #view.magnified #paper:active {cursor:grabbing}
+#simWindow.magnified, #view.magnified {touch-action:none}
+:is(#print,#paper):focus-visible {outline:2px solid var(--ink);outline-offset:2px}
 #view {
   position: absolute;
   inset: 0;
@@ -228,7 +240,7 @@ aside > section {
   display: flex;
   align-items: center;
   justify-content: center;
-  touch-action: none;
+  touch-action: pan-y;
 }
 #paper {
   position: relative;
@@ -544,32 +556,6 @@ input[type="range"]::-moz-range-thumb {
 .save .size {
   color: #777871;
   font-size: 13px;
-}
-.formats {
-  display: flex;
-  gap: 9px;
-  margin: 19px 0 14px;
-}
-.formats button {
-  flex: 1;
-  height: 40px;
-  border: 1px solid var(--edge);
-  font-weight: 600;
-  font-size: 13px;
-  gap: 6px;
-}
-.formats span {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-}
-.formats .on {
-  background: #fff5ef;
-  color: #cf411b;
-  border-color: #f46d44;
-}
-.formats .on span {
-  color: inherit;
 }
 .dark {
   background: var(--ink);
@@ -977,8 +963,8 @@ select:disabled {
   background: var(--ink);
   color: white;
 }
-.formats {
-  margin: 16px 0 12px;
+#export .shareline, #shareconfig {
+  margin-bottom: 16px;
 }
 #stage {
   min-height: clamp(480px, calc(100dvh - 284px), 910px);

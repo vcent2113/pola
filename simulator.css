@@ -1,0 +1,226 @@
+#modes {background:#f2f2ef;border:0;padding:4px;gap:3px;border-radius:11px}
+#modes button {font-size:14px;height:33px;padding:0 16px;color:#696962;border-radius:8px}
+#modes button[aria-pressed=true] {color:var(--ink);background:#fff;box-shadow:0 1px 4px #15151023;font-weight:600}
+#simStage,.simStrip {border:1px solid var(--edge);border-radius:var(--radius);position:relative;overflow:hidden}
+#simStage {height:clamp(535px,calc(100svh - 246px),1000px);background:radial-gradient(#d2d2ca .86px,transparent 1px) 50% 50%/17px 17px,#ecece7;display:flex;flex-direction:column;padding:16px 19px 0}
+#simTools {gap:9px;position:relative;z-index:1}
+.simTool {height:39px;padding:0 14px;background:#fff;font-size:13px;color:var(--ink);box-shadow:0 1px 5px #24242012,0 0 0 1px #3838310a}
+.simTool[aria-pressed=true] {color:#fff;background:var(--ink)}
+#simWindow {flex:auto;min-height:0;display:flex;position:relative;justify-content:center;align-items:center;margin:15px 0 0;container-type:size}
+#print {overflow:hidden;position:relative;aspect-ratio:88/107;height:100%;max-width:100%;background:#f6f5f3 center/100% 100%;box-shadow:0 1px 3px #29291a25,0 7px 21px -6px #28241140;user-select:none}
+#simPhoto {position:absolute;left:6.25%;top:5.3271028%;width:87.5%;height:71.962617%;display:block}
+#simName,#simProgress {font-size:12px;color:#66665f;font-weight:500;letter-spacing:.1px;white-space:nowrap}
+#simProgress {color:#5e5e55}
+#simName {overflow:hidden;text-overflow:ellipsis;min-width:0}
+#caption {height:47px;gap:12px;flex:none}
+#simMask {
+  position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;
+  -webkit-user-select:none;-webkit-tap-highlight-color:transparent
+}
+#cropImage,#simSource,#thirds {position:absolute}
+#cropImage {overflow:hidden;cursor:crosshair}
+#simSource {pointer-events:none}
+#thirds {
+  cursor:move;box-shadow:0 0 0 1px #0005,0 0 0 100vmax rgb(var(--crop-bg) / .71);
+  outline:1px solid white;outline-offset:-1px;
+  background:linear-gradient(to right,transparent calc(100% - 1px),#ffffff75 0) 0 0/33.33333% 100%,
+    linear-gradient(to bottom,transparent calc(100% - 1px),#ffffff75 0) 0 0/100% 33.33333%
+}
+#simMask:focus-visible {outline:1px solid #fff8;outline-offset:-2px}
+#thirds button {
+  position:absolute;width:40px;height:40px;transform:translate(-50%,-50%);
+  border-radius:0;touch-action:none;background:none;color:white
+}
+#thirds button::after {
+  content:"";position:absolute;width:17px;height:17px;box-sizing:border-box;
+  top:calc(50% - 2px);left:calc(50% - 2px);
+  border:solid currentColor;border-width:4px 0 0 4px;
+  filter:drop-shadow(0 1px 1px #0009);pointer-events:none
+}
+#thirds [data-corner="nw"] {left:0;top:0;cursor:nwse-resize}
+#thirds [data-corner="ne"] {left:100%;top:0;cursor:nesw-resize}
+#thirds [data-corner="sw"] {left:0;top:100%;cursor:nesw-resize}
+#thirds [data-corner="se"] {left:100%;top:100%;cursor:nwse-resize}
+#thirds [data-corner="ne"]::after {transform:rotate(90deg);transform-origin:2px 2px}
+#thirds [data-corner="sw"]::after {transform:rotate(-90deg);transform-origin:2px 2px}
+#thirds [data-corner="se"]::after {transform:rotate(180deg);transform-origin:2px 2px}
+#thirds button:focus-visible {outline:2px solid #fff;outline-offset:-3px}
+@media(any-pointer:coarse){#thirds button {width:44px;height:44px}}
+@supports(width:1cqw){
+  #print {height:min(100cqh,121.59cqw)}
+}
+#cropBar .row {gap:13px;height:64px}
+#cropBar button {flex:none;height:38px;font-size:14px}
+#simCancel {padding:0 12px}
+#simApply {padding:0 16px}
+#simToast {position:absolute;bottom:55px;left:50%;transform:translateX(-50%);background:#252522ed;color:white;max-width:92%;width:max-content;padding:8px 14px;font-size:13px;border-radius:9px;pointer-events:none;z-index:1}
+#emptySim {padding:14px 22px;color:white;background:var(--accent)}
+.simStrip {background:white;padding:11px 17px;display:flex;align-items:center;gap:12px}
+#simRoll {display:flex;gap:11px;align-items:center;min-width:0;overflow:auto;padding:4px 4px 3px;scrollbar-width:thin}
+#simRoll:empty {display:none}
+#simRoll>div {flex:none;position:relative}
+#simRoll .photoPick,#simAdd {width:62px;height:62px;padding:3px;border-radius:9px;overflow:hidden;border:1px solid var(--edge);vertical-align:top}
+#simAdd {border:1.5px dashed #b6b6af;color:var(--muted);flex:none}
+#simAdd:hover {color:var(--accent);border-color:currentColor}
+#simRoll .photoPick[aria-pressed=true] {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+#simRoll img {height:100%;width:100%;object-fit:cover;border-radius:6px}
+#simRoll .forget {position:absolute;right:-3px;top:-3px;background:#292929e6;border:1.5px solid white;color:white;width:21px;height:21px;border-radius:50%}
+#simRoll .forget svg {width:13px;height:13px}
+#simInfo {text-align:right;flex:none;color:#75756f;font-size:12px;line-height:1.6}
+#simInfo small {font-size:12px;color:#868680}
+#simControls h2 {display:flex;font-size:16px}
+#simReset svg {width:15px}
+.simSliders {display:grid;gap:11px;margin-top:17px}
+.simSliders label {display:block;font-weight:500}
+.simSliders input {margin-top:4px;height:24px}
+#s-warmth {background:linear-gradient(to right,#84abdc,#e8e6e0,#e9ae5a) center/100% 5px no-repeat}
+#simControls[inert] {opacity:.52}
+#simSave {height:54px;padding:0 21px;justify-content:flex-start;gap:9px;border-radius:14px}
+#simSave span {margin-left:auto;color:#d5d5cf;font-size:12px;font-weight:400;white-space:nowrap}
+@media (max-width:374px) {#simSave {padding:0 15px;gap:6px}}
+#simGuide {max-width:min(92vw,465px)}
+#simStage.cropping #simTools,#simStage.cropping #caption {display:none}
+#simStage.cropping #simWindow {margin-top:0}
+#simStage.cropping {--crop-bg:27 28 26;background:rgb(var(--crop-bg))}
+#simStage.cropping #cropBar,#simStage.cropping .quiet {color:white}
+@media(min-width:761px) and (max-width:935px) {
+  #help span,#simInfo {display:none}
+  #modes button {padding:0 10px;font-size:13px}
+  .bar {gap:12px}
+  .wordmark {width:165px}
+}
+@media(max-width:760px) {
+  .bar {display:grid;grid-template-columns:1fr auto auto;align-items:center;height:auto;row-gap:11px;padding:14px 0 12px}
+  .bar .grow {display:none}
+  #modes {grid-row:2;grid-column:1/-1}
+  #modes button {flex:1}
+  #simStage {height:clamp(398px,56svh,612px);padding:12px 12px 0}
+  #simTools {gap:7px}
+  #simTools button {padding-inline:12px;gap:5px}
+  #simWindow {margin-top:12px}
+  #caption {height:36px}
+  #simName,#simProgress {font-size:11px}
+  #simInfo {display:none}
+  .simStrip {margin:10px 0;gap:8px;padding:6px 10px}
+  #simRoll {gap:8px}
+  #simRoll .photoPick,#simAdd {width:clamp(45px,14.5vw,64px);height:clamp(45px,14.5vw,64px)}
+  #simControls {margin:0 0 max(12px,env(safe-area-inset-bottom))}
+  #cropBar .row {gap:9px;height:59px}
+  #cropBar button {height:44px;gap:4px;font-size:14px}
+  #simApply {padding:0 16px}
+}
+@media (max-width:760px),(any-pointer:coarse){
+  .simSliders {gap:7px}
+  .simSliders input,#s-warmth {height:44px;margin-top:1px;background-size:100% 8px}
+}
+@media(max-width:760px) and (min-height:655px) {
+  /* Leave room for the wheel, folded adjustments and download together. */
+  #simulator {--preview-h:clamp(350px,min(56svh,100svh - 382px - env(safe-area-inset-bottom)),612px)}
+  #simStage {height:var(--preview-h);position:sticky;top:0;z-index:4;box-shadow:0 -13px 0 #f8f8f5}
+  #simControls :is(input,button,[role=slider]) {scroll-margin-top:calc(var(--preview-h) + 12px)}
+}
+@media (max-width:374px){
+  #simDetail span,#simCenter svg {display:none}
+  #simTools button {padding-inline:10px}
+  #simStage {padding-left:9px;padding-right:9px}
+}
+#levels {
+  --lo:15%;--hi:81%;position:relative;touch-action:none;cursor:crosshair;
+  margin:15px 8px 12px;height:78px;user-select:none;
+  background:linear-gradient(90deg,#eee 0 var(--lo),#fff3e9 var(--lo) var(--hi),#eee var(--hi));
+}
+#bins {position:absolute;inset:0;pointer-events:none}
+#levels:after {content:"";position:absolute;bottom:0;left:0;right:0;height:6px;background:linear-gradient(to right,#272727,#fefefe);box-shadow:0 0 0 1px #3331;pointer-events:none}
+#selection {position:absolute;top:0;bottom:0;left:var(--lo);right:calc(100% - var(--hi));cursor:grab;box-shadow:inset 0 2px #ed653f}
+#selection:active {cursor:grabbing}
+#levels [role=slider] {position:absolute;top:0;bottom:-8px;width:min(36px,calc(var(--hi) - var(--lo)));transform:translateX(-50%);z-index:1;cursor:ew-resize}
+#pointLo {left:var(--lo)}
+#pointHi {left:var(--hi)}
+#levels [role=slider]:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+#levels [role=slider]:before {position:absolute;content:"";top:0;bottom:15px;left:50%;transform:translateX(-50%);width:2px;background:var(--accent)}
+#levels [role=slider]:after {position:absolute;content:"";height:16px;width:16px;left:50%;transform:translateX(-50%);bottom:2px;border-radius:50%;border:2px solid white;background:#292927;box-shadow:0 1px 4px #1114,0 0 0 1px #3333}
+#levels #pointHi:after {background:white;border-color:#585851}
+#rangeValues {font-size:12px;color:#51514b;gap:5px}
+#rangeValues label {display:flex;align-items:center;gap:6px;flex:none}
+#rangeValues input {appearance:textfield;-moz-appearance:textfield;box-sizing:border-box;width:41px;color:var(--ink);border:1px solid var(--edge);background:white;border-radius:6px;text-align:center;font:13px ui-monospace,monospace;padding:5px 0}
+#rangeValues input::-webkit-inner-spin-button,#rangeValues input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+#clipRates {font-size:11px;color:#72726c;white-space:nowrap}
+#toneSliders {margin-top:12px}
+#simControls .head {font-size:16px;width:100%}
+#simControls .head svg:last-child {margin-left:auto}
+@media(max-width:1000px) {
+  #clipRates {font-size:10px}
+  #rangeValues label {gap:3px}
+}
+@media(max-width:760px){
+  #levels {height:85px;margin-inline:10px;margin-bottom:15px}
+  #levels [role=slider]:after {width:19px;height:19px;bottom:0}
+  #rangeValues input {min-height:33px;font-size:16px}
+  #clipRates {font-size:11px}
+}
+@media(max-width:370px){#clipRates{font-size:10px}}
+
+/* The two meter views share the same photograph and exposure setting. */
+#meterModes {
+  position:relative;display:grid;grid-template-columns:1fr 1fr;isolation:isolate;
+  background:#f1f1ee;border:1px solid #e6e6e1;border-radius:11px;padding:3px;
+  touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none
+}
+#meterModes::before {
+  content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);
+  background:var(--ink);border-radius:8px;transition:transform .18s ease;z-index:-1
+}
+#meterModes.is-console::before {transform:translateX(100%)}
+#meterModes button {width:46px;height:32px;position:relative;color:var(--muted);touch-action:pan-y pinch-zoom}
+#meterModes button[aria-pressed="true"] {color:white}
+#meterModes button svg {pointer-events:none;width:19px;height:19px}
+#meterModes #dialMode svg {width:23px;height:23px}
+#meterModes button:active {transform:none}
+#simControls #dialHeading,#simControls #rangeHeading {margin:0;display:flex}
+#dynamic .row h2 svg,#simControls #simSave svg,#adjustments .head svg:first-child {width:20px;height:20px}
+#dialPanel {
+  margin:16px auto 17px;max-width:302px;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;touch-action:pan-y pinch-zoom
+}
+#exposureWheel {
+  cursor:grab;position:relative;touch-action:pan-y pinch-zoom;outline-offset:4px;border-radius:10px
+}
+#exposureWheel:focus-visible {outline:2px solid #000}
+#exposureWheel #dialArt {
+  display:block;width:100%;height:auto;pointer-events:none;fill:none;stroke:none
+}
+#dialRotor {transform-origin:0 0;transition:transform .14s ease-out}
+#dialPanel.turning #dialRotor {transition:none}
+#dialPanel.turning #exposureWheel {cursor:grabbing}
+#autoMeter {
+  display:flex;width:36px;height:36px;align-items:center;justify-content:center;
+  color:var(--ink);border:1px solid var(--edge);border-radius:9px;margin:10px auto 0;
+  font:600 17px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif
+}
+#autoMeter[aria-pressed="true"] {background:var(--ink);border-color:var(--ink);color:white}
+#consolePanel:not([hidden]) + #autoMeter {margin-top:14px}
+#adjustments {padding:0;overflow:hidden}
+#adjustments .head {min-height:54px;padding:0 21px;border-radius:15px}
+#adjustments .head:focus-visible {outline-offset:-3px}
+#adjustBody {padding:0 21px 16px}
+#adjustSliders {margin-top:3px}
+#adjustments #simReset {display:flex;margin:14px 0 -3px auto;min-height:32px}
+#adjustSliders label:nth-child(6) {border-top:1px solid var(--edge);padding-top:15px}
+@media (hover:hover) {
+  #meterModes button[aria-pressed="false"]:hover {color:var(--ink)}
+  #autoMeter[aria-pressed="false"]:hover {background:#f1f1ee}
+}
+@media (max-width:760px),(any-pointer:coarse){
+  #meterModes button {height:38px;width:50px}
+  #autoMeter {width:44px;height:44px;font-size:18px}
+  #adjustments #simReset {min-height:40px}
+  #dialPanel {margin-block:14px 17px}
+}
+@media (max-width:760px) {
+  #dialPanel {max-width:268px;margin-block:10px 12px}
+  #dynamic {padding-block:12px}
+  #adjustments .head,#adjustBody,#simSave {padding-inline:18px}
+}
+@media (prefers-reduced-motion: reduce) {
+  #meterModes::before,#dialRotor {transition:none}
+}
