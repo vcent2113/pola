@@ -5,7 +5,18 @@ function importPhotos(files) {
 }
 const simulator = (() => {
   const kit=filmKit(), N=kit.N, centre={x:.5,y:.5,z:1};
-  const photos=simulationDemos.map(d=>({...d,opt:{...kit.defaults}}));
+  const fx=defectKit();
+  const studio=typeof setupDefectPanel==="function";
+  const rollLimit=8;
+  const freshSeed=()=>Math.floor(Math.random()*4294967296);
+  // Count only explicit rerolls. Each import owns its settings and allowance.
+  function settings(seed=freshSeed()){
+    const defects={...fx.defaults,seed};
+    if(!studio)Object.assign(defects,fx.randomSettings(seed));
+    return {opt:{...kit.defaults},defects,rolls:0};
+  }
+  // Use a repeatable sheet for the opening example so it never starts blank.
+  const photos=simulationDemos.map(d=>({...d,...settings(75)}));
   const openingDemo=photos.find(p=>p.initial)||photos[0];
   if(openingDemo)openingDemo.opt.exposure=-40;
   const mask=$("simMask"), canvasPhoto=$("simPhoto"), original=$("simSource");
@@ -20,8 +31,22 @@ const simulator = (() => {
   let worker,timerId,rev=0,failed=false,settled=false;
   let previewBusy=false,needPreview=false;
   const slidersById={};
-  const workerURL=URL.createObjectURL(new Blob([filmKit.toString(),
-    ';const film=filmKit();self.onmessage=({data:{d,n,opt,seed}})=>{const out=film.render(d,n,opt,seed);self.postMessage(out,[out.buffer])};'
+  // Cache only the current photo's developed square, never the frame or
+  // overlaid marks. Adjusting or hiding defects skips the costly base render.
+  let cache={};
+  function develop({d,n,opt,seed,marks,cached},film,effects){
+    const base=cached?d:film.render(d,n,opt,seed);
+    const active=!marks.muted&&effects.enabled(marks);
+    const out=active?effects.apply(cached?base:base.slice(),n,marks):base;
+    return {out,clean:cached?null:base};
+  }
+  const workerURL=URL.createObjectURL(new Blob([
+    [filmKit,applyDust,applyFlames,applySnowflakes,defectKit,develop].map(fn=>fn.toString()).join("\n"),
+    `\nconst film=filmKit(),fx=defectKit();
+    self.onmessage=({data})=>{
+      const result=develop(data,film,fx),{out,clean}=result;
+      self.postMessage(result,clean&&clean!==out?[out.buffer,clean.buffer]:[out.buffer]);
+    };`
   ],{type:"text/javascript"}));
 
   function message(text) {
@@ -56,7 +81,7 @@ const simulator = (() => {
     show("simulator",simulate);show("corrector",!simulate);
     document.body.classList.remove("compact");
     $("corrector").style.removeProperty("--reserve");
-    document.title="polaroïdique · "+(simulate?"模拟":"翻拍");
+    document.title=simulate?"polaroïdique":"polaroïdique · 翻拍";
     window.scrollTo(0,0);
     if(simulate){ lockUI(); requestAnimationFrame(paint); }
     else if(!list.length)startDemo();
@@ -85,7 +110,7 @@ const simulator = (() => {
           let i=photos.indexOf(item);
           photos.splice(i,1);
           if(item===photo){
-            stop(); photo=null;settled=false;raw=developed=null;original.width=original.height=1;
+            stop(); photo=null;settled=false;raw=developed=null;cache={};original.width=original.height=1;
             progress("");$("simName").textContent="";
             paint();lockUI();drawRoll();
             if(photos.length)selectPhoto(photos[Math.min(i,photos.length-1)]);
@@ -123,7 +148,7 @@ const simulator = (() => {
     try {
       for(let i=0;i<files.length;i++) {
         progress("读取照片 "+(i+1)+" / "+files.length);
-        const file=files[i],item={file,name:file.name,pos:{...centre},opt:{...kit.defaults}};
+        const file=files[i],item={file,name:file.name,pos:{...centre},...settings()};
         try{
           const c=await decode(item,300);
           item.thumb=thumb(c);c.width=1;batch.push(item);
@@ -394,30 +419,34 @@ const simulator = (() => {
   }
   // A draft is fast while a slider moves. Only a settled full-size image
   // can be saved. Superseded jobs cannot update the current photograph.
-  function schedule(immediate=false) {
+  function schedule(immediate=false,marksOnly=false) {
+    if(!marksOnly)cache={};
     // Coalesce pointer events instead of starving the live view during a drag.
     if(previewBusy&&!immediate){needPreview=true;return}
     stop();
     previewBusy=true;
     failed=false;
     const revision=rev;
-    const opt={...photo.opt,...metering(),hist,fields};
+    const opt={...photo.opt,...metering(),hist,fields},marks={...photo.defects},bases=cache;
     settled=false;
     $("simSave").disabled=true;
     progress("显影中…");
     function run(full) {
       if(revision!==rev)return;
       const c=full?raw:smallPreview,n=c.width;
-      const d=c.getContext("2d").getImageData(0,0,n,n).data;
-      function finish(out){
+      const base=bases[n];
+      const job=()=>({d:base?base.slice():c.getContext("2d").getImageData(0,0,n,n).data,
+                      n,opt:base?null:opt,seed,marks,cached:!!base});
+      function finish({out,clean}){
         if(revision!==rev)return;
+        if(clean)bases[n]=clean;
         developed=make(n,n);
         developed.getContext("2d").putImageData(new ImageData(out,n,n),0,0);
         paint();
         if(!full){
           previewBusy=false;
-          if(needPreview){needPreview=false;schedule();return}
-          timerId=setTimeout(()=>run(true),immediate?50:290);
+          if(needPreview){needPreview=false;schedule(false,true);return}
+          timerId=setTimeout(()=>run(true),immediate?50:bases[N]?145:290);
         }else{
           worker?.terminate();worker=null;
           settled=true;
@@ -428,14 +457,16 @@ const simulator = (() => {
       function fallback(){
         if(revision!==rev)return;
         worker?.terminate();worker=null;
-        try{finish(kit.render(c.getContext("2d").getImageData(0,0,n,n).data,n,opt,seed))}
+        try{finish(develop(job(),kit,fx))}
         catch(e){console.error(e);failed=true;previewBusy=false;progress("显影失败");message("请重试或换用较小的图片")}
       }
+      if(base&&(marks.muted||!fx.enabled(marks)))return finish({out:base});
       try{
         worker??=new Worker(workerURL);
         worker.onmessage=e=>finish(e.data);
         worker.onerror=e=>{e.preventDefault();fallback()};
-        worker.postMessage({d,n,opt,seed},[d.buffer]);
+        const data=job();
+        worker.postMessage(data,[data.d.buffer]);
       }catch{fallback()}
     }
     timerId=setTimeout(()=>run(false),immediate?0:10);
@@ -446,7 +477,11 @@ const simulator = (() => {
     const zoomed=viewer.scale>1;
     pressed("simDetail",zoomed);
     $("simDetail").title=zoomed?"还原预览":"按实际像素查看";
-    if(settled&&!saving&&!loading)progress(zoomed?Math.round(viewer.scale/nativeScale()*100)+"% · 拖动查看":"");
+    if(settled&&!saving&&!loading){
+      const blank=!isOriginal&&fx.failure(photo.defects);
+      progress(blank?"不显影 · "+(blank==="black"?"全黑":"全白")+(studio?" · 点「换纹理」恢复":" · 关闭水滴恢复"):
+        zoomed?Math.round(viewer.scale/nativeScale()*100)+"% · 拖动查看":"");
+    }
   }
   const viewer=photoViewer($("simWindow"),print,{
     enabled:()=>!!photo&&!!raw&&!draft&&!saving&&!loading,
@@ -475,8 +510,8 @@ const simulator = (() => {
     canvasPhoto.width=canvasPhoto.height=picture.width;
     canvasPhoto.getContext("2d").drawImage(picture,0,0);
   }
-  $("simBefore").onclick=()=>{isOriginal=true;paint()};
-  $("simAfter").onclick=()=>{isOriginal=false;paint()};
+  $("simBefore").onclick=()=>{isOriginal=true;paint();showScale()};
+  $("simAfter").onclick=()=>{isOriginal=false;paint();showScale()};
   $("simDetail").onclick=()=>{
     const image=canvasPhoto.getBoundingClientRect(),view=$("simWindow").getBoundingClientRect();
     viewer.toggle({x:0,y:image.top+image.height/2-view.top-view.height/2});
@@ -506,14 +541,52 @@ const simulator = (() => {
   };
   const portraitKeys={floor:"portraitFloor",contrast:"portraitContrast"};
   const sliderKey=key=>photo?.opt.portrait ? portraitKeys[key]??key : key;
+  const canEdit=()=>photo&&!draft&&!loading&&!saving;
+  function changeDefects(patch){
+    if(!canEdit())return;
+    Object.assign(photo.defects,{muted:false},patch);
+    if(isOriginal){isOriginal=false;paint()}
+    updateSliders();
+    schedule(false,true);
+  }
+  const defectPanel=studio?setupDefectPanel({fx,getPhoto:()=>photo,canEdit,changeDefects,freshSeed}):null;
+  const defectGroups=defectPanel?.groups??{};
+  const mix=$("mixDefects");
+  if(!studio)$("defectMode").onclick=()=>{
+    if(canEdit())changeDefects({muted:!photo.defects.muted});
+  };
+  mix.onclick=()=>{
+    if(!canEdit()||photo.rolls>=rollLimit||(!studio&&photo.defects.muted))return;
+    const seed=freshSeed();
+    photo.rolls++;
+    changeDefects({seed,...fx.randomSettings(seed)});
+  };
+  function syncDefects(){
+    const enabled=!!photo&&!photo.defects.muted;
+    if(defectPanel)defectPanel.sync();
+    else {
+      pressed("defectMode",enabled);
+      $("defectMode").title=enabled?"关闭显影瑕疵":"开启显影瑕疵";
+      show("mixDefects",enabled);
+    }
+    const left=photo?rollLimit-photo.rolls:0;
+    mix.disabled=!left;
+    mix.title=left?"随机重置显影瑕疵，剩余 "+left+" 次":"这张照片的 8 次随机机会已用完";
+    mix.setAttribute("aria-label",mix.title);
+  }
+  Object.assign(sliderGroups,defectGroups);
   for(const [group,controls] of Object.entries(sliderGroups)){
+    const defect=group in defectGroups;
     for(const [key,name,min,max,hint] of controls){
+      const initial=(defect?fx.defaults:kit.defaults)[key];
       const label=document.createElement("label");
-      label.innerHTML='<span class="row">'+name+'<output for="s-'+key+'" id="score-'+key+'"></output></span><input aria-label="'+name+'" id="s-'+key+'" type="range" min="'+min+'" max="'+max+'" value="'+kit.defaults[key]+'">';
+      label.innerHTML='<span class="row">'+name+'<output for="s-'+key+'" id="score-'+key+'"></output></span><input aria-label="'+name+'" id="s-'+key+'" type="range" min="'+min+'" max="'+max+'" value="'+initial+'">';
       const el=slidersById[key]=label.querySelector("input");
+      if(key==="filmTemp")el.step="0.1";
       $(group).append(label);
       el.oninput=()=>{
         if(!photo||draft||loading||saving)return;
+        if(defect)return changeDefects({[key]:+el.value});
         photo.opt[sliderKey(key)]=+el.value;
         if(key==="exposure")drawHistogram();
         if(isOriginal){isOriginal=false;paint()}
@@ -524,13 +597,15 @@ const simulator = (() => {
     }
   }
   function updateSliders(){
-    syncMeter();
+    syncMeter();syncDefects();
     for(const [key,el] of Object.entries(slidersById)){
       const setting=sliderKey(key);
       if(portraitKeys[key])el.defaultValue=kit.defaults[setting];
-      const v=photo?.opt[setting]??kit.defaults[setting];
+      const v=setting in fx.defaults?photo?.defects[setting]??fx.defaults[setting]:
+        photo?.opt[setting]??kit.defaults[setting];
       fillRange(el,v);
-      const text=key==="floor"?String(v):el.min>=0?v+"%":(v>0?"+":"")+v;
+      let text=key==="floor"?String(v):el.min>=0?v+"%":(v>0?"+":"")+v;
+      if(key==="filmTemp")text=defectPanel.temperatureText(v);
       $("score-"+key).textContent=text;
       el.setAttribute("aria-valuetext",text);
     }

@@ -142,9 +142,9 @@
 }
 @media(max-width:760px) and (min-height:655px) {
   /* Leave room for the wheel, folded adjustments and download together. */
-  #simulator {--preview-h:clamp(350px,min(56svh,100svh - 390px - env(safe-area-inset-bottom)),612px)}
+  #simulator {--preview-h:clamp(350px,min(56svh,100svh - 450px - env(safe-area-inset-bottom)),612px)}
   #simStage {height:var(--preview-h);position:sticky;top:0;z-index:4;box-shadow:0 -13px 0 #f8f8f5}
-  #simControls :is(input,button,[role=slider]) {scroll-margin-top:calc(var(--preview-h) + 12px)}
+  #simControls :is(input,button,select,[role=slider]) {scroll-margin-top:calc(var(--preview-h) + 12px)}
 }
 @media (max-width:374px){
   #simDetail span,#simCenter svg {display:none}
@@ -220,14 +220,20 @@
 #dialPanel.turning #dialRotor {transition:none}
 #dialPanel.turning #exposureWheel {cursor:grabbing}
 #meterActions {
-  display:flex;justify-content:center;gap:10px;margin-top:10px
+  --key:36px;display:grid;grid-template-columns:repeat(2,var(--key));
+  justify-content:center;gap:10px;margin-top:10px
 }
+#meterActions:has(#defectMode) {grid-template-columns:repeat(3,var(--key))}
 #meterActions button {
-  display:flex;width:36px;height:36px;align-items:center;justify-content:center;
+  display:flex;width:var(--key);height:var(--key);align-items:center;justify-content:center;
   color:var(--ink);border:1px solid var(--edge);border-radius:9px;
   font:600 17px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif
 }
-#portraitMode svg {width:20px;height:20px;stroke-width:1.95}
+#portraitMode svg,#defectMode svg {width:20px;height:20px;stroke-width:1.95}
+#meterActions #mixDefects {grid-column:1/-1;justify-self:center;width:calc(2 * var(--key))}
+#meterActions #mixDefects svg {width:32px;height:22px;stroke-width:1.85}
+#meterActions #mixDefects:disabled {background:#f1f1ef;color:#989892;opacity:1;cursor:default}
+#meterActions #mixDefects:disabled:active {transform:none}
 #meterActions button[aria-pressed="true"] {background:var(--ink);border-color:var(--ink);color:white}
 #consolePanel:not([hidden]) + #meterActions {margin-top:14px}
 #adjustments {padding:0;overflow:hidden}
@@ -239,12 +245,14 @@
 #adjustSliders label:has(#s-softness) {border-top:1px solid var(--edge);padding-top:15px}
 @media (hover:hover) {
   #meterModes button[aria-pressed="false"]:hover {color:var(--ink)}
-  #meterActions button[aria-pressed="false"]:hover {background:#f1f1ee}
+  #meterActions button[aria-pressed="false"]:hover,#meterActions #mixDefects:enabled:hover {background:#f1f1ee}
 }
 @media (max-width:760px),(any-pointer:coarse){
   #meterModes button {height:38px;width:50px}
-  #meterActions button {width:44px;height:44px;font-size:18px}
-  #portraitMode svg {width:22px;height:22px}
+  #meterActions {--key:44px}
+  #meterActions button {font-size:18px}
+  #portraitMode svg,#defectMode svg {width:22px;height:22px}
+  #meterActions #mixDefects svg {width:36px;height:24px}
   #adjustments #simReset {min-height:40px}
   #dialPanel {margin-block:14px 17px}
 }

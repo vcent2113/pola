@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>polaroïdique · 模拟</title><link rel="stylesheet" href="style.css?v=19"><link rel="stylesheet" href="simulator.css?v=20"><link rel="icon" href="mark.svg">
+<title>polaroïdique</title><link rel="stylesheet" href="style.css?v=19"><link rel="stylesheet" href="simulator.css?v=27"><link rel="icon" href="mark.svg">
 </head><body>
 <header><div class="bar">
 <h1><img class="camera" src="mark.svg" alt=""><img class="wordmark" src="wordmark.svg" width="594" height="108" alt="polaroïdique"></h1><nav class="styles" id="modes" aria-label="工作模式"><button id="correctMode" aria-pressed="false">翻拍</button><button id="simMode" aria-pressed="true">模拟</button></nav>
@@ -150,6 +150,15 @@
             <path d="M4.25 20.5v-.9c0-3.1 3.1-5.05 7.75-5.05s7.75 1.95 7.75 5.05v.9"/>
           </svg>
         </button>
+        <button id="defectMode" aria-label="显影瑕疵" aria-pressed="true" aria-controls="mixDefects" title="显影瑕疵"><i i="Droplets"></i></button>
+        <button id="mixDefects" aria-label="随机重置显影瑕疵">
+          <svg viewBox="0 0 36 24" aria-hidden="true">
+            <rect x="2" y="5" width="26" height="15" rx="2.5"/>
+            <path d="M28 15h3.5q1.5 0 1.5-1.5V7"/>
+            <circle cx="33" cy="5" r="2.4" fill="currentColor" stroke="none"/>
+            <path d="M6 9.6h3.5L7 15.4m6.25-5.8h3.5l-2.5 5.8m6.25-5.8H24l-2.5 5.8"/>
+          </svg>
+        </button>
       </div>
     </section>
 
@@ -173,7 +182,11 @@
   <p>点 A 右侧的人头开启人像模式，图标底色变黑。人像默认降低整体对比度，保留亮处的肤色和明暗层次。自动测光时黑白场间距最多为 180，手调不受这个限制。切换模式会保留轮位和手调的黑白场。点直方图下的 A 恢复自动测光。</p>
   <p>「片黑亮度」控制最深的底色。「高光对比度」向左调让亮部更平，向右调可保留更多层次。每张照片会分别记住普通和人像模式下的片黑亮度、整体对比度。</p>
   <h3>03　调整</h3><p>点下方滑块图标展开调整。「曝光」与黑白轮同步。这里还可以调整整体对比度、浅色提亮和饱和度。「色温」从蓝到黄，「色调」从绿到洋红，两项默认均为 0。</p><p>电脑单击照片放大，拖动查看细节，再单击还原。手机双指捏合缩放，也可以双击后按住上下拖动。放大后单指拖动查看。点「细节」可切换原尺寸和完整预览。预览缩放不影响导出。「细节模糊」减少细小纹理，之后再加入颗粒。颗粒的大小和强度可以分开调节。</p>
-  <h3>04　调节与保存</h3><p>所有调节只作用于当前照片的画面。双击滑块复位，点「重置调节」恢复自动范围并保留构图。点底部露出相纸的出片口，保存带扫描白框的 JPG。</p>
+  <h3>04　显影瑕疵</h3>
+  <p>每张照片默认开启显影瑕疵。点人像右边的水滴可以关闭，再点一次恢复同一组效果。</p>
+  <p>点下方的老虎机按钮，重新随机生成显影温度、边缘纹路和落灰等效果。每张照片可以重抽 8 次，初次显影不计次数。用完后按钮变灰，切换照片、开关水滴和调整参数都不会重置次数。</p>
+  <p>显影温度在 15–25°C 时不偏色，低温偏绿，高温偏红。随机显影时有 0.1% 的概率全黑或全白。关闭水滴可以恢复画面。导出使用当前效果。</p>
+  <h3>05　调节与保存</h3><p>所有调节只作用于当前照片的画面。双击滑块复位，点「重置调节」恢复自动范围并保留构图和瑕疵设置。点底部露出相纸的出片口，保存带扫描白框的 JPG。</p>
   <p>处理在本机完成，刷新页面会清空新导入的照片和调节。请先保存成片。</p>
 </dialog>
 <footer><span class="grow"></span><div class="stripe"></div><img class="footmark" src="wordmark.svg" width="594" height="108" alt="polaroïdique"></footer>
@@ -209,7 +222,7 @@
 <canvas id="loupe" hidden aria-hidden="true"></canvas>
 <div id="drop" hidden>松开以导入照片</div>
 <script src="coast.js?v=15"></script><script src="icons.js?v=15"></script><script src="engine.js?v=15"></script><script src="paper.js?v=15"></script><script src="viewer.js?v=15"></script><script src="app.js?v=15"></script>
-<script src="film.js?v=19"></script><script src="sunrise.js?v=15"></script><script src="wheel.js?v=15"></script><script src="crop.js?v=15"></script><script src="simulator.js?v=19"></script></body></html>
+<script src="film.js?v=19"></script><script src="dust.js?v=27"></script><script src="flames.js?v=27"></script><script src="snowflakes.js?v=27"></script><script src="defects.js?v=27"></script><script src="sunrise.js?v=15"></script><script src="wheel.js?v=15"></script><script src="crop.js?v=15"></script><script src="simulator.js?v=27"></script></body></html>
 
 <!-- heic-to is free software: you can redistribute it and/or modify
 it under the terms of the GNU Lesser General Public License as published by
