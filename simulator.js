@@ -73,9 +73,9 @@ const simulator = (() => {
     strip.replaceChildren();
     for(let item of photos){
       const wrap=document.createElement("div"),pick=document.createElement("button"),img=new Image();
-      img.alt=item.name;img.src=item.thumb||item.url;
+      img.alt=item.file?item.name:"";img.src=item.thumb||item.url;
       pick.className="photoPick";
-      pick.title=item.name;pick.setAttribute("aria-pressed",String(item===photo));
+      pick.title=item.file?item.name:"示例";pick.setAttribute("aria-pressed",String(item===photo));
       pick.append(img);wrap.append(pick);pick.onclick=()=>selectPhoto(item);
       if(item.file){
         const close=document.createElement("button");close.className="forget";
@@ -92,6 +92,10 @@ const simulator = (() => {
           }else drawRoll();
         };
         wrap.append(close);
+      }else{
+        const tag=document.createElement("span");
+        tag.textContent="示例";
+        pick.append(tag);
       }
       strip.append(wrap);
     }
@@ -146,7 +150,7 @@ const simulator = (() => {
       area=kit.mat(context.getImageData(0,0,w,h).data,w,h);
       seed=((w*65537)^h)|0;
       photo=item;isOriginal=false;viewer.reset();
-      $("simName").textContent=(item.file?"":"示例 · ")+item.name;
+      $("simName").textContent=item.file?item.name:"";
       drawRoll();updateSliders();buildSquare();
     }catch(e){
       console.error(e);progress("");message("照片读取失败，请尝试其他文件");
@@ -158,7 +162,8 @@ const simulator = (() => {
   // at that moment. Never accumulate shifts from a rounded display value.
   const step=25;
   function metering() {
-    const {lo,hi,at=0,tone=0}=photo.range||hist.auto;
+    const automatic=photo.opt.portrait?hist.portrait:hist.auto;
+    const {lo,hi,at=0,tone=0}=photo.range||automatic;
     // Three marked steps shift 28% of the selected span in either direction.
     // Round the cumulative travel at each mark so it matches manual input.
     // Interpolate between marks for continuous wheel and slider movement.
@@ -220,6 +225,7 @@ const simulator = (() => {
     wheel.setAttribute("aria-valuenow",value);
     wheel.setAttribute("aria-valuetext",value===0?"标准曝光":(value>0?"增加 ":"减少 ")+Math.abs(value));
     pressed("autoMeter",dialView?value===0:!photo?.range);
+    pressed("portraitMode",!!photo?.opt.portrait);
   }
   function selectMeter(useDial){
     dialView=useDial;
@@ -241,6 +247,13 @@ const simulator = (() => {
     el.dispatchEvent(new Event("input",{bubbles:true}));
   }
   $("autoMeter").onclick=()=>dialView?changeExposure(0):setIntervalMode(null);
+  $("portraitMode").onclick=()=>{
+    if(!photo||loading||saving||draft)return;
+    photo.opt.portrait=!photo.opt.portrait;
+    updateSliders();drawHistogram();
+    if(isOriginal){isOriginal=false;paint()}
+    schedule(true);
+  };
   $("dialMode").onclick=()=>selectMeter(true);
   $("consoleMode").onclick=()=>selectMeter(false);
   modes.onkeydown=e=>{
@@ -483,13 +496,16 @@ const simulator = (() => {
       ["exposure","曝光",-100,100],
       ["contrast","整体对比度",-100,100],
       ["shoulder","浅色提亮",0,100,"调节大片浅色区域的亮度"],
-      ["warmth","色温",-100,100],
+      ["warmth","色温",-100,100,"向左偏蓝，向右偏黄"],
+      ["tint","色调",-100,100,"向左偏绿，向右偏洋红"],
       ["saturation","饱和度",-100,100],
       ["softness","细节模糊",0,200,"向右减少细小纹理和锐利边缘"],
       ["grain","颗粒强度",0,200,"向左调至零可关闭颗粒"],
       ["grainSize","颗粒大小",50,200,"向右放大颗粒"]
     ]
   };
+  const portraitKeys={floor:"portraitFloor",contrast:"portraitContrast"};
+  const sliderKey=key=>photo?.opt.portrait ? portraitKeys[key]??key : key;
   for(const [group,controls] of Object.entries(sliderGroups)){
     for(const [key,name,min,max,hint] of controls){
       const label=document.createElement("label");
@@ -498,7 +514,7 @@ const simulator = (() => {
       $(group).append(label);
       el.oninput=()=>{
         if(!photo||draft||loading||saving)return;
-        photo.opt[key]=+el.value;
+        photo.opt[sliderKey(key)]=+el.value;
         if(key==="exposure")drawHistogram();
         if(isOriginal){isOriginal=false;paint()}
         updateSliders();schedule();
@@ -510,7 +526,9 @@ const simulator = (() => {
   function updateSliders(){
     syncMeter();
     for(const [key,el] of Object.entries(slidersById)){
-      const v=photo?.opt[key]??kit.defaults[key];
+      const setting=sliderKey(key);
+      if(portraitKeys[key])el.defaultValue=kit.defaults[setting];
+      const v=photo?.opt[setting]??kit.defaults[setting];
       fillRange(el,v);
       const text=key==="floor"?String(v):el.min>=0?v+"%":(v>0?"+":"")+v;
       $("score-"+key).textContent=text;

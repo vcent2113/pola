@@ -2,14 +2,12 @@
 // the crop are normalized centres in the full (oriented) input photograph.
 function filmKit() {
   const defaults = {
-    floor:50, highlightContrast:20, shoulder:100,
-    exposure:0, contrast:0, warmth:0, saturation:0,
+    floor:50, portraitFloor:42, highlightContrast:20, shoulder:100,
+    exposure:0, contrast:0, portraitContrast:-15, warmth:0, tint:0, saturation:0, portrait:false,
     softness:100, grain:100, grainSize:100
   };
   const clamp = (v,lo,hi) => Math.min(hi, Math.max(lo, v));
   const N = 2310;
-  // A luminous neutral paper white leaves a little headroom for grain.
-  const paperWhite=249;
   const smooth = (x) => { x=clamp(x,0,1); return x*x*(3-2*x); };
 
   // Input histogram uses the same weighted sRGB code values as the film
@@ -18,7 +16,7 @@ function filmKit() {
   const linear=y=>y<=10.31475?y/3294.6:Math.pow((y/255+.055)/1.055,2.4);
   const encode=l=>255*(l<=.0031308?12.92*l:1.055*Math.pow(l,1/2.4)-.055);
   function meter(d) {
-    const bins=new Uint32Array(256),total=d.length/4;
+    const bins=new Uint32Array(256),peakBins=new Uint32Array(256),total=d.length/4;
     let chroma=0;
     const centreBins=new Uint32Array(256),side=Math.round(Math.sqrt(total));
     let centreTotal=0;
@@ -30,7 +28,9 @@ function filmKit() {
       if(x>.22*side&&x<.78*side&&y>.15*side&&y<.8*side){
         centreBins[light]++;centreTotal++;
       }
-      chroma+=Math.max(r,g,b)-Math.min(r,g,b);
+      const peak=Math.max(r,g,b);
+      peakBins[peak]++;
+      chroma+=peak-Math.min(r,g,b);
     }
     function percentile(q,hist=bins,n=total){
       let goal=q*n;
@@ -40,7 +40,12 @@ function filmKit() {
     // A design target for display-referred JPEGs, not a measured film speed
     // or scene EV. Favor a few lost speculars over crushing the whole sky.
     const top=percentile(.965),bottom=percentile(.04),mid=percentile(.5);
-    const headroom=Math.round(.22*(percentile(.99999)-top));
+    // On high-contrast frames the leading dye can reach the shoulder
+    // well before the luminance histogram does. Use a robust upper
+    // percentile so a few coloured points do not move the whole range.
+    const spread=(top-mid)/Math.max(1,top);
+    const lead=(percentile(.965,peakBins)-top)*smooth((spread-.3)/.4);
+    const headroom=Math.round(.22*(percentile(.99999)-top)+.60*lead);
     const hi=clamp(Math.max(top+headroom,mid+16),44,255);
     let lo=encode(linear(hi)/Math.pow(2,4.15));
     // Narrow a uniformly lit scene a little; retain headroom for low-key
@@ -51,7 +56,29 @@ function filmKit() {
     const guard=central-.16*(hi-central);
     if(guard<lo)lo=.37*lo+.63*Math.max(0,guard);
     lo=Math.max(0,Math.min(Math.round(lo),mid-18,hi-38));
-    return {bins,total,chroma:chroma/total,auto:{lo,hi}};
+    // Meter a short interval, without forcing a low-contrast photograph
+    // to fill it. On a very small subject the normal 96.5th percentile
+    // can fall entirely on the backdrop. Look at the upper tail as well.
+    const upper=percentile(.999);
+    const small=smooth((upper-hi-12)/48);
+    const margin=Math.min(12,.33*(255-hi),.12*hi)*smooth((spread-.15)/.46);
+    const highKey=smooth((bottom-78)/55);
+    const topLimit=hi+margin*(.6+.4*smooth((hi-lo-145)/35));
+    const target=topLimit+Math.max(small,highKey)*Math.max(0,upper+.45*Math.min(.75*upper,255-upper)-topLimit);
+    const width=Math.min(180,Math.round(hi-lo+small*(target-hi)));
+    // If a window dominates the highlights, move the interval toward
+    // the diffuse exposure instead of extending it toward the window.
+    const diffuse=new Float64Array(256);
+    let weight=0;
+    for(let i=1;i<255;i++){
+      diffuse[i]=bins[i]*(i*(255-i))**2;
+      weight+=diffuse[i];
+    }
+    const subject=percentile(.75,diffuse,weight);
+    const backlight=weight>0 ? smooth((.68-subject/hi)/.42)*smooth((hi-148)/78) : 0;
+    const start=clamp(Math.round((target-width)*(1-backlight)),0,255-width);
+    const portrait={lo:start,hi:start+width};
+    return {bins,total,chroma:chroma/total,auto:{lo,hi},portrait,backlight};
   }
   // A large population near the white point produces a broader white
   // shoulder. Keep separation around an isolated point of light.
@@ -160,16 +187,25 @@ function filmKit() {
     blur(area,temp,m,18);
     // A neighbourhood mean weighted toward brighter samples keeps
     // dark structures in front of diffuse light from being lifted.
-    const peak=new Float32Array(m*m),weight=new Float32Array(m*m);
+    const peak=new Float32Array(m*m),weight=new Float32Array(m*m),second=new Float32Array(m*m);
     for(let k=0;k<peak.length;k++){
       const light=clamp((levels[k]-lo)*inv,0,1);
       weight[k]=light*light*light*light;
       peak[k]=light*weight[k];
+      second[k]=light*peak[k];
     }
     blur(weight,temp,m,11);
     blur(peak,temp,m,11);
+    blur(second,temp,m,11);
     for(let k=0;k<area.length;k++){
-      const high=peak[k]/Math.max(.0001,weight[k]);
+      // A bright surface on the other side of an edge must not turn a
+      // neighbouring, uniform surface into an apparent shadow. Interpolate
+      // toward the centre sample as the local weighted variance rises.
+      const norm=Math.max(.0001,weight[k]),mean=peak[k]/norm;
+      const variance=Math.max(0,second[k]/norm-mean*mean);
+      const centre=clamp((levels[k]-lo)*inv,0,1);
+      const surface=smooth((uniform[k]-.66)/.17)*smooth((centre-.37)/.15);
+      const high=mean+(centre-mean)*surface*variance/(.0025+variance);
       peak[k]=high;
       const local=(.52*levels[k]+.48*lightMax[k]-lo)*inv;
       const lit=1-smooth((high-local-.080)/.17);
@@ -188,22 +224,33 @@ function filmKit() {
     // Map the selected range, with flat tails. Exposure/contrast bend only
     // its interior; they never silently move a manually chosen endpoint.
     const hist=opt.hist??meter(src);
-    const {lo,hi}=opt.range??hist.auto;
+    const portrait=!!opt.portrait;
+    if(portrait)opt={...opt,floor:opt.portraitFloor??defaults.portraitFloor,
+                     contrast:opt.portraitContrast??defaults.portraitContrast};
+    const {lo,hi}=opt.range??(portrait?hist.portrait:hist.auto);
     const inv=1/(hi-lo);
     const shoulder=clamp((opt.shoulder??100)/100,0,1);
     const flatten=1-clamp((opt.highlightContrast??defaults.highlightContrast)/100,0,1);
+    // Compress both ends of the print as portrait contrast is lowered.
+    // Moving only midtones can increase the contrast against a dark backdrop.
+    const flatContrast=portrait ? clamp(-opt.contrast/100,0,1) : 0;
+    const blackBase=opt.floor+10*flatContrast;
+    const paperWhite=portrait ? 249-16*flatten-18*flatContrast : 249;
+    const midLift=portrait ? .30+.54*flatContrast : 0;
     // Classify the light once from the original crop. Moving a manual
     // endpoint changes exposure continuously, without reclassifying it.
     const mass=highlightMass(hist,hist.auto);
     const sceneInv=1/(hist.auto.hi-hist.auto.lo);
-    const paleGain=shoulder*smooth(mass/.67);
+    const paleGain=shoulder*smooth(mass/.67)*(portrait ? .10 : 1);
     // The extra compression matters most when diffuse highlights coexist
     // with midtones. Taper it off for pinpoints and nearly white fields.
-    const areaGain=shoulder*(4*mass*(1-mass))**2;
+    const areaGain=portrait ? 0 : shoulder*(4*mass*(1-mass))**2;
     const dose=1+opt.saturation/100;
+    const tintAmount=(opt.tint??0)*.06;
     const filmChroma=smooth((opt.chroma??hist.chroma)/9)*Math.min(dose,1);
     const strength=opt.softness/100,grain=opt.grain/100;
-    const contrast=1+opt.contrast*.0065,exposure=2**(opt.exposure/90)/1.32;
+    const contrast=1+opt.contrast*.0065-(portrait ? .14*smooth(flatContrast/.4) : 0);
+    const exposure=2**(opt.exposure/90)/1.32;
     const curve=new Float32Array(4097);
     for(let k=0;k<=4096;k++){
       let v=k/4096;
@@ -232,12 +279,13 @@ function filmKit() {
         const pigmentStrength=smooth((span-39)/33);
         const flat=sample(uniform,m-1,x,y);
         const broadLight=flat*flat*(1-.88*pigmentStrength);
-        const white=shoulder*(.035+(.020+.78*mass)*broadLight);
+        const white=portrait ? shoulder*.045 : shoulder*(.035+(.020+.78*mass)*broadLight);
         const falloff=(.023*radius*radius+.016*radius)*l;
         const light=l+(a*1.5+t*.6+mottling*.7-falloff)*fade;
         const z=clamp((light-lo)*inv,0,1)*4096,index=Math.min(4095,z|0);
         const mapped=curve[index]+(curve[index+1]-curve[index])*(z-index);
-        const raw=.56*mapped+.44*zone;
+        const value=zone+(mapped-zone)*(portrait ? .47 : .54);
+        const raw=portrait ? value+.56*hist.backlight*value*(1-value)**2 : value;
         const tail=1-raw;
         const bend=smooth((raw-.13)/.66);
         const sceneLevel=clamp((l-hist.auto.lo)*sceneInv,0,1);
@@ -249,24 +297,45 @@ function filmKit() {
         // headroom also lets pale colours persist close to paper white.
         const normal=raw+tail*white*bend*(1-tail*Math.sqrt(tail));
         const bright=1-(.38*tail+.62*(1-zone))*.465;
-        const response=normal+(bright-normal)*pool;
+        const base=normal+(bright-normal)*pool;
+        // Lift only the middle of a portrait. Ease out at the selected
+        // white point without flattening the upper midtones.
+        const lift=midLift*base*(1-base)**2;
+        const response=portrait ? base+lift+flatten*base**14*(1-base) : base;
         const toe=1-smooth(response*3);
-        const paperBlack=opt.floor+3*smooth(l/Math.max(lo,1))+(1.20*a+.65*mottling)*toe;
+        const paperBlack=blackBase+3*smooth(l/Math.max(lo,1))+(1.20*a+.65*mottling)*toe;
         const v=paperBlack+(paperWhite-paperBlack)*response;
         const mid=4*response*(1-response);
-        const start=200-61*white+11*pigmentStrength;
-        const colorFade=1-smooth((v-start)/(paperWhite-start));
+        // Dye separation in the scans peaks in the midtones and falls
+        // progressively well before white. Use one gain for all channels.
+        const start=portrait ? 146 : 169-34*white+8*pigmentStrength;
+        const pale=clamp((v-start)/(paperWhite-start),0,1);
+        const colorFade=1-smooth(portrait ? pale*(.18+.82*pale) : pale);
         const fadePale=paleGain*smooth((zone-.25)/.26)*broadLight;
-        const baseGain=(.86+1.04*mid)*colorFade*(1-.53*fadePale)/Math.sqrt(1+(span/73)**2);
+        const dye=portrait
+          ? (.96+.52*mid)*Math.sqrt(colorFade)*(.76+.24*colorFade)
+          : (1.02+.80*mid)*colorFade;
+        const baseGain=dye*(1-.53*fadePale)/Math.sqrt(1+(span/74)**2);
         // All channels fade together in proportion to print density.
-        // Keep the original hue until the user's temperature adjustment.
+        // Both colour adjustments taper out at paper white and film black.
         const density=clamp((paperWhite-v)/56,0,1);
         const pastel=(1.02+.42*pigmentStrength)*(1-.51*mass)*Math.sqrt(density);
-        const saturation=dose*(baseGain+(pastel-baseGain)*pool)*smooth(zone*9);
-        const warmth=opt.warmth*.34*(.2+.8*mid)*fade*colorFade;
-        let red=v+saturation*(r-l)+warmth;
-        let green=v+saturation*(g-l);
-        let blue=v+saturation*(b-l)-warmth;
+        const saturation=dose*(baseGain+(pastel-baseGain)*pool)*(.19+.81*smooth(zone*6));
+        const balance=(.2+.8*mid)*fade*colorFade;
+        const warmth=opt.warmth*.34*balance,magenta=tintAmount*balance;
+        // The green–magenta axis is neutral under the meter's 2:5:1
+        // luminance weights and leaves the red/blue difference intact.
+        let red=v+saturation*(r-l)+warmth+5*magenta;
+        let green=v+saturation*(g-l)-3*magenta;
+        let blue=v+saturation*(b-l)-warmth+5*magenta;
+        // The deepest colours in both print batches lean blue, while
+        // yellow density falls a little sooner in warm light. Conserve
+        // luminance and leave monochrome input free of any colour cast.
+        const darkDye=filmChroma*(1-smooth((response-.018)/.40));
+        const yellow=Math.max(0,Math.min(g-b,r-g))*(portrait ? .33 : .12)*saturation*smooth((v-82)/98);
+        red-=darkDye*(portrait ? 1.4 : 4.5);
+        green+=darkDye*(portrait ? -.64 : .6)-.2*yellow;
+        blue+=6*darkDye+yellow;
         const minimum=Math.min(red,green,blue),maximum=Math.max(red,green,blue);
         const mix=Math.min(1,(v-opt.floor*.44)/Math.max(v-minimum,1),(252-v)/Math.max(maximum-v,1));
         red=v+(red-v)*mix;green=v+(green-v)*mix;blue=v+(blue-v)*mix;
@@ -275,8 +344,12 @@ function filmKit() {
         // itself is high. Compress all three channels towards the same white
         // so a bright coloured surface merges smoothly with a clipped one.
         const hot=Math.min(.115,.26*(Math.max(r,g,b)-l)*inv)*smooth((zone-.48)/.25);
-        const key=.72*zone+.28*mapped+hot;
-        const wash=flatten*smooth((key-.635)/.31);
+        const key=.72*zone+.28*mapped+(portrait ? 0 : .7*hot);
+        // Broad pale surfaces receive a generous wash in standard mode.
+        // In portrait mode only the very top of the curve approaches white.
+        const wash=portrait
+          ? 0
+          : flatten*smooth((key-.66)/.32)*(1-.32*pigmentStrength);
         print[k*3]=red+(paperWhite-red)*wash;
         print[k*3+1]=green+(paperWhite-green)*wash;
         print[k*3+2]=blue+(paperWhite-blue)*wash;

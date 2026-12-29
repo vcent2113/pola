@@ -385,7 +385,8 @@ aside > section {
   height: 100%;
   width: 100%;
 }
-#thumbs span {
+#thumbs span,
+#simRoll .photoPick span {
   position: absolute;
   bottom: 4px;
   color: #fff;
@@ -913,7 +914,8 @@ select {
   background: linear-gradient(to right, #70a0ea, #e1ded8, #efb647) center/100%
     4px no-repeat;
 }
-#hue {
+#hue,
+#s-tint {
   background: linear-gradient(to right, #72c395, #e4dfdf, #ce82c4) center/100%
     4px no-repeat;
 }

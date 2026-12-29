@@ -74,10 +74,24 @@
 .simSliders label {display:block;font-weight:500}
 .simSliders input {margin-top:4px;height:24px}
 #s-warmth {background:linear-gradient(to right,#84abdc,#e8e6e0,#e9ae5a) center/100% 5px no-repeat}
+#s-tint {background-size:100% 5px}
 #simControls[inert] {opacity:.52}
-#simSave {height:54px;padding:0 21px;justify-content:flex-start;gap:9px;border-radius:14px}
-#simSave span {margin-left:auto;color:#d5d5cf;font-size:12px;font-weight:400;white-space:nowrap}
-@media (max-width:374px) {#simSave {padding:0 15px;gap:6px}}
+#simSave {
+  width:100%;height:54px;padding-bottom:4px;flex:none;border-radius:14px;
+  background:#000;color:#fff;touch-action:manipulation
+}
+#simSave .slot {
+  width:85.6%;border-top:10px solid currentColor;pointer-events:none;
+  clip-path:polygon(0 0,100% 0,calc(100% - 1px) 100%,1px 100%)
+}
+#simSave:focus-visible {outline:2px solid #000}
+#simSave:enabled:focus-visible .slot {transform:scaleY(1.25)}
+@media (hover:hover) {
+  #simSave:enabled:hover .slot {transform:scaleY(1.25)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #simSave .slot {transition:transform .14s ease}
+}
 #simGuide {max-width:min(92vw,465px)}
 #simStage.cropping #simTools,#simStage.cropping #caption {display:none}
 #simStage.cropping #simWindow {margin-top:0}
@@ -111,7 +125,7 @@
 }
 @media (max-width:760px),(any-pointer:coarse){
   .simSliders {gap:7px}
-  .simSliders input,#s-warmth {height:44px;margin-top:1px;background-size:100% 8px}
+  .simSliders input,#s-warmth,#s-tint {height:44px;margin-top:1px;background-size:100% 8px}
 }
 @media(max-width:760px) and (min-height:655px) {
   /* Leave room for the wheel, folded adjustments and download together. */
@@ -177,7 +191,7 @@
 #meterModes #dialMode svg {width:23px;height:23px}
 #meterModes button:active {transform:none}
 #simControls #dialHeading,#simControls #rangeHeading {margin:0;display:flex}
-#dynamic .row h2 svg,#simControls #simSave svg,#adjustments .head svg:first-child {width:20px;height:20px}
+#dynamic .row h2 svg,#adjustments .head svg:first-child {width:20px;height:20px}
 #dialPanel {
   margin:16px auto 17px;max-width:302px;user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;touch-action:pan-y pinch-zoom
@@ -192,34 +206,39 @@
 #dialRotor {transform-origin:0 0;transition:transform .14s ease-out}
 #dialPanel.turning #dialRotor {transition:none}
 #dialPanel.turning #exposureWheel {cursor:grabbing}
-#autoMeter {
+#meterActions {
+  display:flex;justify-content:center;gap:10px;margin-top:10px
+}
+#meterActions button {
   display:flex;width:36px;height:36px;align-items:center;justify-content:center;
-  color:var(--ink);border:1px solid var(--edge);border-radius:9px;margin:10px auto 0;
+  color:var(--ink);border:1px solid var(--edge);border-radius:9px;
   font:600 17px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif
 }
-#autoMeter[aria-pressed="true"] {background:var(--ink);border-color:var(--ink);color:white}
-#consolePanel:not([hidden]) + #autoMeter {margin-top:14px}
+#portraitMode svg {width:20px;height:20px;stroke-width:1.95}
+#meterActions button[aria-pressed="true"] {background:var(--ink);border-color:var(--ink);color:white}
+#consolePanel:not([hidden]) + #meterActions {margin-top:14px}
 #adjustments {padding:0;overflow:hidden}
 #adjustments .head {min-height:54px;padding:0 21px;border-radius:15px}
 #adjustments .head:focus-visible {outline-offset:-3px}
 #adjustBody {padding:0 21px 16px}
 #adjustSliders {margin-top:3px}
 #adjustments #simReset {display:flex;margin:14px 0 -3px auto;min-height:32px}
-#adjustSliders label:nth-child(6) {border-top:1px solid var(--edge);padding-top:15px}
+#adjustSliders label:has(#s-softness) {border-top:1px solid var(--edge);padding-top:15px}
 @media (hover:hover) {
   #meterModes button[aria-pressed="false"]:hover {color:var(--ink)}
-  #autoMeter[aria-pressed="false"]:hover {background:#f1f1ee}
+  #meterActions button[aria-pressed="false"]:hover {background:#f1f1ee}
 }
 @media (max-width:760px),(any-pointer:coarse){
   #meterModes button {height:38px;width:50px}
-  #autoMeter {width:44px;height:44px;font-size:18px}
+  #meterActions button {width:44px;height:44px;font-size:18px}
+  #portraitMode svg {width:22px;height:22px}
   #adjustments #simReset {min-height:40px}
   #dialPanel {margin-block:14px 17px}
 }
 @media (max-width:760px) {
   #dialPanel {max-width:268px;margin-block:10px 12px}
   #dynamic {padding-block:12px}
-  #adjustments .head,#adjustBody,#simSave {padding-inline:18px}
+  #adjustments .head,#adjustBody {padding-inline:18px}
 }
 @media (prefers-reduced-motion: reduce) {
   #meterModes::before,#dialRotor {transition:none}
