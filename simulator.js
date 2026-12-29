@@ -6,6 +6,8 @@ function importPhotos(files) {
 const simulator = (() => {
   const kit=filmKit(), N=kit.N, centre={x:.5,y:.5,z:1};
   const photos=simulationDemos.map(d=>({...d,opt:{...kit.defaults}}));
+  const openingDemo=photos.find(p=>p.initial)||photos[0];
+  if(openingDemo)openingDemo.opt.exposure=-40;
   const mask=$("simMask"), canvasPhoto=$("simPhoto"), original=$("simSource");
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const pressed=(id,yes)=>{
@@ -213,7 +215,7 @@ const simulator = (() => {
   let dialView=true;
   const setDial=sx70Wheel();
   function syncMeter(){
-    const value=photo?.opt.exposure??0;
+    const value=photo?.opt.exposure??openingDemo?.opt.exposure??0;
     setDial(value);
     wheel.setAttribute("aria-valuenow",value);
     wheel.setAttribute("aria-valuetext",value===0?"标准曝光":(value>0?"增加 ":"减少 ")+Math.abs(value));
@@ -565,6 +567,6 @@ const simulator = (() => {
     }
   };
   selectMeter(true);drawRoll();updateSliders();lockUI();
-  if(photos.length)selectPhoto(photos.find(p=>p.initial)||photos[0]);
+  if(openingDemo)selectPhoto(openingDemo);
   return {importFiles};
 })();
