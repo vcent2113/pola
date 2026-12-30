@@ -76,7 +76,7 @@
 #s-warmth {background:linear-gradient(to right,#84abdc,#e8e6e0,#e9ae5a) center/100% 5px no-repeat}
 #s-tint {background-size:100% 5px}
 #simControls[inert] {opacity:.52}
-/* Include the projecting paper in the save button's touch target. */
+
 #simSave {
   position:relative;width:100%;height:62px;flex:none;border-radius:14px;
   overflow:visible;touch-action:manipulation
@@ -141,7 +141,7 @@
   .simSliders input,#s-warmth,#s-tint {height:44px;margin-top:1px;background-size:100% 8px}
 }
 @media(max-width:760px) and (min-height:655px) {
-  /* Leave room for the wheel, folded adjustments and download together. */
+  
   #simulator {--preview-h:clamp(350px,min(56svh,100svh - 450px - env(safe-area-inset-bottom)),612px)}
   #simStage {height:var(--preview-h);position:sticky;top:0;z-index:4;box-shadow:0 -13px 0 #f8f8f5}
   #simControls :is(input,button,select,[role=slider]) {scroll-margin-top:calc(var(--preview-h) + 12px)}
@@ -187,7 +187,7 @@
 }
 @media(max-width:370px){#clipRates{font-size:10px}}
 
-/* The two meter views share the same photograph and exposure setting. */
+
 #meterModes {
   position:relative;display:grid;grid-template-columns:1fr 1fr;isolation:isolate;
   background:#f1f1ee;border:1px solid #e6e6e1;border-radius:11px;padding:3px;
